@@ -1,0 +1,187 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: fmt, validate, unit tests (AWS provider ${{ matrix.aws_provider }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Oldest and newest AWS provider versions this module supports.
+        aws_provider: ["5.75.0", "5.100.0"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Format
+        run: terraform fmt -check -recursive
+
+      - name: Pin the AWS provider version
+        run: |
+          cat > ci_override.tf <<EOF
+          terraform {
+            required_providers {
+              aws = { source = "hashicorp/aws", version = "${{ matrix.aws_provider }}" }
+            }
+          }
+          EOF
+
+      - name: Init
+        run: terraform init -backend=false -input=false -test-directory=test
+
+      - name: Validate
+        run: terraform validate
+
+      # The tests live in test/, not the default tests/, so `terraform init` on Terraform 1.6 to 1.10
+      # (for example under Terragrunt) does not try to parse them.
+      - name: Unit tests (mocked AWS provider, no credentials)
+        run: terraform test -test-directory=test
+
+  tflint:
+    name: tflint (Terraform rules)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tflint
+        run: |
+          curl -sSfL -o tflint.zip https://github.com/terraform-linters/tflint/releases/download/v0.66.0/tflint_linux_amd64.zip
+          curl -sSfL -o checksums.txt https://github.com/terraform-linters/tflint/releases/download/v0.66.0/checksums.txt
+          grep ' tflint_linux_amd64.zip$' checksums.txt | sed 's/tflint_linux_amd64.zip/tflint.zip/' | sha256sum -c -
+          unzip -q tflint.zip && sudo mv tflint /usr/local/bin/tflint && rm tflint.zip checksums.txt
+
+      - name: Lint (fails on any issue)
+        run: tflint --format compact
+
+      # The 17 unused input variables are removed in 2.0.0; report them without failing.
+      - name: Report unused input variables
+        continue-on-error: true
+        run: tflint --format compact --enable-rule=terraform_unused_declarations
+
+  readme:
+    name: README generated block is up to date (terraform-docs 0.25.1)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install terraform-docs
+        run: |
+          curl -sSfL -o terraform-docs.tar.gz https://github.com/terraform-docs/terraform-docs/releases/download/v0.25.1/terraform-docs-v0.25.1-linux-amd64.tar.gz
+          curl -sSfL -o sha256sum.txt https://github.com/terraform-docs/terraform-docs/releases/download/v0.25.1/terraform-docs-v0.25.1.sha256sum
+          grep ' terraform-docs-v0.25.1-linux-amd64.tar.gz$' sha256sum.txt | sed 's/terraform-docs-v0.25.1-linux-amd64.tar.gz/terraform-docs.tar.gz/' | sha256sum -c -
+          tar -xzf terraform-docs.tar.gz terraform-docs && sudo mv terraform-docs /usr/local/bin/terraform-docs && rm terraform-docs.tar.gz sha256sum.txt
+
+      # Same command as the pre-commit hook, in check mode: fails if the block between
+      # BEGIN_TF_DOCS and END_TF_DOCS differs from what terraform-docs generates.
+      - name: Check README
+        run: terraform-docs markdown --output-file README.md --output-check .
+
+  root-module-init:
+    # Terragrunt runs the module as the root module, so `terraform init` reads every file in the
+    # repository. This catches files that older Terraform versions cannot parse.
+    name: init and validate as a root module (Terraform ${{ matrix.terraform }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        terraform: ["1.5.7", "1.6.6", "1.10.5"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ matrix.terraform }}
+          terraform_wrapper: false
+
+      - name: Init and validate
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
+  minimum-terraform:
+    name: validate on the oldest supported Terraform (0.13.1)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 0.13.1
+          terraform_wrapper: false
+
+      - name: Pin the oldest supported AWS provider
+        run: |
+          cat > ci_override.tf <<EOF
+          terraform {
+            required_providers {
+              aws = { source = "hashicorp/aws", version = "5.75.0" }
+            }
+          }
+          EOF
+
+      - name: Init and validate
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
+  examples:
+    name: validate Terraform examples (AWS provider ${{ matrix.aws_provider }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        aws_provider: ["5.75.0", "5.100.0"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Validate every Terraform example
+        run: |
+          for dir in examples/terraform/*/; do
+            echo "::group::$dir"
+            cat > "${dir}ci_override.tf" <<EOF
+          terraform {
+            required_providers {
+              aws = { source = "hashicorp/aws", version = "${{ matrix.aws_provider }}" }
+            }
+          }
+          EOF
+            terraform -chdir="$dir" init -backend=false -input=false
+            terraform -chdir="$dir" validate
+            echo "::endgroup::"
+          done
+
+  terragrunt-examples:
+    name: check Terragrunt examples (Terragrunt 1.2.4)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Terragrunt
+        run: |
+          curl -sSfL -o terragrunt https://github.com/gruntwork-io/terragrunt/releases/download/v1.2.4/terragrunt_linux_amd64
+          curl -sSfL -o SHA256SUMS https://github.com/gruntwork-io/terragrunt/releases/download/v1.2.4/SHA256SUMS
+          grep ' terragrunt_linux_amd64$' SHA256SUMS | sed 's/terragrunt_linux_amd64/terragrunt/' | sha256sum -c -
+          chmod +x terragrunt && sudo mv terragrunt /usr/local/bin/terragrunt
+
+      - name: Format and validate
+        working-directory: examples/terragrunt
+        run: |
+          terragrunt hcl fmt --check
+          terragrunt hcl validate

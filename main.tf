@@ -16,32 +16,29 @@ resource "aws_api_gateway_deployment" "this" {
   rest_api_id = aws_api_gateway_rest_api.this.id
   description = "Managed by Terraform"
   triggers = {
-    # NOTE: The configuration below will satisfy ordering considerations,
-    #       but not pick up all future REST API changes. More advanced patterns
-    #       are possible, such as using the filesha1() function against the
-    #       Terraform configuration file(s) or removing the .id references to
-    #       calculate a hash against whole resources. Be aware that using whole
-    #       resources will show a difference after the initial implementation.
-    #       It will stabilize to only change when resources change afterwards.
-
-    #       We can use this method if we want to isolate deploys to a specific
-    #       resource or resource attribute. But for now we just deploy every time
-    #       with {timestamp()}.
-    #       https://github.com/hashicorp/terraform-provider-aws/issues/162
-
-    # redeployment = sha1(jsonencode([
-    #   aws_api_gateway_rest_api.this.body
-    #   ]
-    # ))
-
-    # We deploy the API every time Terraform is applied instead of using the
-    # above method of only applying when the body of the openapi.yaml is
-    # updated.
-    redeployment = "${timestamp()}"
+    # By default the API is redeployed on every apply, so the stage always
+    # serves the current definition. With redeploy_on_every_apply = false it is
+    # redeployed only when an input that changes the deployed API changes.
+    # https://github.com/hashicorp/terraform-provider-aws/issues/162
+    redeployment = var.redeploy_on_every_apply ? timestamp() : sha1(jsonencode([
+      var.openapi_definition,
+      var.put_rest_api_mode,
+      var.rest_api_policy,
+      var.models,
+      var.redeployment_triggers,
+    ]))
   }
   lifecycle {
     create_before_destroy = true
   }
+
+  # A PRIVATE REST API cannot be deployed before its resource policy exists
+  # ("Private REST API doesn't have a resource policy attached to it", #16).
+  # Models are in the redeploy trigger, so deploy after they are updated too.
+  depends_on = [
+    aws_api_gateway_rest_api_policy.this,
+    aws_api_gateway_model.this,
+  ]
 }
 
 resource "aws_api_gateway_stage" "this" {
@@ -49,7 +46,7 @@ resource "aws_api_gateway_stage" "this" {
 
   rest_api_id           = aws_api_gateway_rest_api.this.id
   stage_name            = var.stage_names[count.index]
-  description           = "${coalesce(var.stage_description, "Managed by Terraform")} - Deployed on ${timestamp()}"
+  description           = "${coalesce(var.stage_description, "Managed by Terraform")} - Deployed on ${aws_api_gateway_deployment.this[count.index].created_date}"
   documentation_version = var.documentation_version
   deployment_id         = aws_api_gateway_deployment.this[count.index].id
   cache_cluster_enabled = var.cache_cluster_enabled
@@ -73,6 +70,7 @@ resource "aws_api_gateway_stage" "this" {
       percent_traffic          = var.percent_traffic
       stage_variable_overrides = var.stage_variable_overrides
       use_stage_cache          = var.use_stage_cache
+      deployment_id            = aws_api_gateway_deployment.this[count.index].id
     }
   }
   lifecycle {
@@ -86,8 +84,10 @@ resource "aws_api_gateway_method_settings" "this" {
   rest_api_id = aws_api_gateway_rest_api.this.id
   stage_name  = element(split(" ", each.key), 0)
 
-  # Extract method path after the stage name, formatted correctly
-  method_path = join("/", slice(split(" ", each.key), 1, length(split(" ", each.key))))
+  # Extract method path after the stage name, formatted correctly. API Gateway
+  # rejects a leading slash ("'/*/*' is not a valid method path"), so the
+  # "dev /*/*" form shown in the examples is trimmed to "*/*".
+  method_path = trimprefix(join("/", slice(split(" ", each.key), 1, length(split(" ", each.key)))), "/")
 
   dynamic "settings" {
     for_each = length(var.method_settings) > 0 ? [true] : []
@@ -95,8 +95,8 @@ resource "aws_api_gateway_method_settings" "this" {
       metrics_enabled                            = lookup(each.value, "metrics_enabled", false)
       logging_level                              = lookup(each.value, "logging_level", "OFF")
       data_trace_enabled                         = lookup(each.value, "data_trace_enabled", false)
-      throttling_burst_limit                     = lookup(each.value, "throttling_burst_limit", 0)
-      throttling_rate_limit                      = lookup(each.value, "throttling_rate_limit", 0)
+      throttling_burst_limit                     = lookup(each.value, "throttling_burst_limit", -1)
+      throttling_rate_limit                      = lookup(each.value, "throttling_rate_limit", -1)
       caching_enabled                            = lookup(each.value, "caching_enabled", false)
       cache_ttl_in_seconds                       = lookup(each.value, "cache_ttl_in_seconds", 0)
       cache_data_encrypted                       = lookup(each.value, "cache_data_encrypted", false)
@@ -104,6 +104,11 @@ resource "aws_api_gateway_method_settings" "this" {
       unauthorized_cache_control_header_strategy = lookup(each.value, "unauthorized_cache_control_header_strategy", "FAIL_WITH_403")
     }
   }
+
+  # Method settings can only be written to a stage that already exists.
+  depends_on = [
+    aws_api_gateway_stage.this
+  ]
 }
 
 
@@ -137,8 +142,8 @@ resource "aws_api_gateway_usage_plan" "this" {
     if var.create_usage_plan == true && length(var.stage_names) > 0
   }
 
-  name        = var.client_name == null ? "${each.value.name}" : "${each.value.name}"
-  description = var.client_name == null ? "${each.value.description}" : "${each.value.description} for ${var.client_name}."
+  name        = each.value.name
+  description = var.client_name == null ? each.value.description : "${each.value.description} for ${var.client_name}."
   dynamic "api_stages" {
     for_each = each.value.stages
     content {
@@ -167,7 +172,7 @@ resource "aws_api_gateway_usage_plan_key" "this" {
       key_type   = key.key_type
       usage_plan = key.usage_plan
     }
-    if var.create_usage_plan == true && length(var.stage_names) > 0
+    if var.create_usage_plan == true && var.enable_api_key == true && length(var.stage_names) > 0
   }
 
   key_id        = aws_api_gateway_api_key.this[each.key].id
@@ -191,14 +196,21 @@ resource "aws_wafv2_web_acl_association" "this" {
   web_acl_arn  = var.waf_acl
 }
 
+locals {
+  # API Gateway REST APIs reject "/" anywhere in a base path, so "/" (the
+  # default) and "" map the API at the root of the domain, and leading or
+  # trailing slashes are removed ("/v1" becomes "v1").
+  domain_base_path = trim(var.domain_base_path, "/") == "" ? null : trim(var.domain_base_path, "/")
+}
+
 # EXISTING custom domain name
 resource "aws_api_gateway_base_path_mapping" "existing" {
-  count = ! var.create_api_domain_name && length(coalesce(var.domain_names, [])) > 0 && length(var.stage_names) > 0 ? length(var.stage_names) : 0
+  count = !var.create_api_domain_name && length(coalesce(var.domain_names, [])) > 0 && length(var.stage_names) > 0 ? length(var.stage_names) : 0
 
   api_id      = aws_api_gateway_rest_api.this.id
   domain_name = var.domain_names[count.index]
   stage_name  = aws_api_gateway_stage.this[count.index].stage_name
-  base_path   = var.domain_base_path
+  base_path   = local.domain_base_path
 }
 
 # REGIONAL ACM custom domain name
@@ -227,7 +239,7 @@ resource "aws_api_gateway_base_path_mapping" "regional_acm" {
   api_id      = aws_api_gateway_rest_api.this.id
   domain_name = aws_api_gateway_domain_name.regional_acm[count.index].id
   stage_name  = aws_api_gateway_stage.this[count.index].stage_name
-  base_path   = var.domain_base_path
+  base_path   = local.domain_base_path
 }
 
 # REGIONAL IAM custom domain name
@@ -261,7 +273,7 @@ resource "aws_api_gateway_base_path_mapping" "regional_iam" {
   api_id      = aws_api_gateway_rest_api.this.id
   domain_name = aws_api_gateway_domain_name.regional_iam[count.index].id
   stage_name  = aws_api_gateway_stage.this[count.index].stage_name
-  base_path   = var.domain_base_path
+  base_path   = local.domain_base_path
 }
 
 # EDGE ACM custom domain name
@@ -292,7 +304,7 @@ resource "aws_api_gateway_base_path_mapping" "edge_acm" {
   api_id      = aws_api_gateway_rest_api.this.id
   domain_name = aws_api_gateway_domain_name.edge_acm[count.index].id
   stage_name  = aws_api_gateway_stage.this[count.index].stage_name
-  base_path   = var.domain_base_path
+  base_path   = local.domain_base_path
 }
 
 # EDGE IAM custom domain name
@@ -326,14 +338,16 @@ resource "aws_api_gateway_base_path_mapping" "edge_iam" {
   api_id      = aws_api_gateway_rest_api.this.id
   domain_name = aws_api_gateway_domain_name.edge_iam[count.index].id
   stage_name  = aws_api_gateway_stage.this[count.index].stage_name
-  base_path   = var.domain_base_path
+  base_path   = local.domain_base_path
 }
 
 resource "aws_api_gateway_rest_api_policy" "this" {
   count = var.create_rest_api_policy && length(var.stage_names) > 0 ? length(var.stage_names) : 0
 
   rest_api_id = aws_api_gateway_rest_api.this.id
-  policy      = var.rest_api_policy
+  # AWS stores "execute-api:/..." resources as the API's full ARN, so send the
+  # full ARN; otherwise every plan shows the policy changing back.
+  policy = replace(var.rest_api_policy, "\"execute-api:/", "\"${aws_api_gateway_rest_api.this.execution_arn}/")
 }
 
 resource "aws_api_gateway_model" "this" {

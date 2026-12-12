@@ -34,6 +34,21 @@ variable "endpoint_type" {
   default     = "EDGE"
 }
 
+##################################
+# API Gateway Deployment Settings
+##################################
+variable "redeploy_on_every_apply" {
+  description = "(Optional) Create a new deployment on every apply, as in 1.4.x. Set to `false` to create one only when `openapi_definition`, `put_rest_api_mode`, `rest_api_policy`, `models` or `redeployment_triggers` change, so a plan with no changes is clean. The default will become `false` in 2.0.0."
+  type        = bool
+  default     = true
+}
+
+variable "redeployment_triggers" {
+  description = "(Optional) Extra values that force a new deployment when they change, for API changes made outside this module. Only used when `redeploy_on_every_apply` is `false`."
+  type        = map(string)
+  default     = {}
+}
+
 #############################
 # API Gateway Stage Settings
 #############################
@@ -114,7 +129,7 @@ variable "access_log_format" {
 }
 
 variable "models" {
-  description = ""
+  description = "(Optional) Models to create, keyed by model name. Each value takes `content_type` (for example `application/json`), `schema` (a JSON schema string) and an optional `description`."
   type        = any
   default     = {}
 }
@@ -330,7 +345,7 @@ variable "domain_names" {
 }
 
 variable "domain_base_path" {
-  description = "(Optional) Path segment that must be prepended to the path when accessing the API via this mapping. If omitted, the API is exposed at the root of the given domain."
+  description = "(Optional) Path segment that must be prepended to the path when accessing the API via this mapping, for example `v1`. With `/` (the default) or an empty string, the API is exposed at the root of the given domain. Leading and trailing slashes are removed; API Gateway REST APIs do not allow a slash inside a base path."
   type        = string
   default     = "/"
 }
@@ -348,7 +363,7 @@ variable "mutual_tls_authentication" {
 }
 
 variable "certificate_type" {
-  description = "This resource currently only supports managing a single value. Valid values: `ACM` or `IAM`. If unspecified, defaults to `acm`"
+  description = "This resource currently only supports managing a single value. Valid values: `ACM` or `IAM`. If unspecified, defaults to `acm`. `IAM` (uploading the certificate body and key) only works with `EDGE` endpoints; AWS rejects it for `REGIONAL` (\"Uploading certificates is not supported for REGIONAL\"), so use `ACM` there."
   type        = string
   default     = "ACM"
 }
