@@ -269,3 +269,79 @@ run "base_path_slashes_are_trimmed" {
     error_message = "\"/v1/\" must be sent as \"v1\"."
   }
 }
+
+# Usage plan names are used as given; client_name appends " for <client>." to the description.
+run "usage_plan_name_and_client_description" {
+  command = plan
+
+  variables {
+    create_usage_plan = true
+    enable_api_key    = true
+    client_name       = "acme"
+    api_keys          = [{ name = "partner", key_type = "API_KEY", usage_plan = "basic" }]
+    usage_plans = [{
+      name        = "basic", description = "Basic plan", burst_limit = 5, rate_limit = 10,
+      quota_limit = 1000, quota_offset = 0, quota_period = "WEEK", stages = ["dev"]
+    }]
+  }
+
+  assert {
+    condition     = aws_api_gateway_usage_plan.this["basic"].name == "basic"
+    error_message = "The usage plan name must be used as given."
+  }
+
+  assert {
+    condition     = aws_api_gateway_usage_plan.this["basic"].description == "Basic plan for acme."
+    error_message = "client_name must be appended to the usage plan description."
+  }
+}
+
+run "usage_plan_description_without_client_name" {
+  command = plan
+
+  variables {
+    create_usage_plan = true
+    enable_api_key    = true
+    api_keys          = [{ name = "partner", key_type = "API_KEY", usage_plan = "basic" }]
+    usage_plans = [{
+      name        = "basic", description = "Basic plan", burst_limit = 5, rate_limit = 10,
+      quota_limit = 1000, quota_offset = 0, quota_period = "WEEK", stages = ["dev"]
+    }]
+  }
+
+  assert {
+    condition     = aws_api_gateway_usage_plan.this["basic"].description == "Basic plan"
+    error_message = "Without client_name the description must be used as given."
+  }
+}
+
+# Several API keys can share one usage plan: each key names its plan in `usage_plan`.
+run "several_api_keys_share_one_usage_plan" {
+  command = apply
+
+  variables {
+    create_usage_plan = true
+    enable_api_key    = true
+    api_keys = [
+      { name = "partner-a", key_type = "API_KEY", usage_plan = "partners" },
+      { name = "partner-b", key_type = "API_KEY", usage_plan = "partners" },
+      { name = "partner-c", key_type = "API_KEY", usage_plan = "partners" },
+    ]
+    usage_plans = [{
+      name        = "partners", description = "Shared partner plan", burst_limit = 5, rate_limit = 10,
+      quota_limit = 1000, quota_offset = 0, quota_period = "WEEK", stages = ["dev"]
+    }]
+  }
+
+  assert {
+    condition     = length(aws_api_gateway_usage_plan.this) == 1 && length(aws_api_gateway_api_key.this) == 3
+    error_message = "Three keys and one usage plan must be created."
+  }
+
+  assert {
+    condition = alltrue([
+      for k in aws_api_gateway_usage_plan_key.this : k.usage_plan_id == aws_api_gateway_usage_plan.this["partners"].id
+    ]) && length(aws_api_gateway_usage_plan_key.this) == 3
+    error_message = "Each of the three keys must be attached to the shared usage plan."
+  }
+}

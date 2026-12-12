@@ -176,8 +176,8 @@ resource "aws_api_gateway_usage_plan" "this" {
     if var.create_usage_plan == true && length(var.stage_names) > 0
   }
 
-  name        = var.client_name == null ? "${each.value.name}" : "${each.value.name}"
-  description = var.client_name == null ? "${each.value.description}" : "${each.value.description} for ${var.client_name}."
+  name        = each.value.name
+  description = var.client_name == null ? each.value.description : "${each.value.description} for ${var.client_name}."
   dynamic "api_stages" {
     for_each = each.value.stages
     content {

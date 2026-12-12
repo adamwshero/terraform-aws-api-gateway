@@ -49,6 +49,27 @@ jobs:
       - name: Unit tests (mocked AWS provider, no credentials)
         run: terraform test -test-directory=test
 
+  tflint:
+    name: tflint (Terraform rules)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tflint
+        run: |
+          curl -sSfL -o tflint.zip https://github.com/terraform-linters/tflint/releases/download/v0.66.0/tflint_linux_amd64.zip
+          curl -sSfL -o checksums.txt https://github.com/terraform-linters/tflint/releases/download/v0.66.0/checksums.txt
+          grep ' tflint_linux_amd64.zip$' checksums.txt | sed 's/tflint_linux_amd64.zip/tflint.zip/' | sha256sum -c -
+          unzip -q tflint.zip && sudo mv tflint /usr/local/bin/tflint && rm tflint.zip checksums.txt
+
+      - name: Lint (fails on any issue)
+        run: tflint --format compact
+
+      # The 17 unused input variables are removed in 2.0.0; report them without failing.
+      - name: Report unused input variables
+        continue-on-error: true
+        run: tflint --format compact --enable-rule=terraform_unused_declarations
+
   root-module-init:
     # Terragrunt runs the module as the root module, so `terraform init` reads every file in the
     # repository. This catches files that older Terraform versions cannot parse.
