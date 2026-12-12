@@ -261,7 +261,7 @@ include "root" {
 }
 
 terraform {
-  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.5.0"
+  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.6.0"
 }
 
 inputs = {
@@ -273,7 +273,7 @@ inputs = {
 }
 ```
 
-Where no SSH key is set up for GitHub (for example on some CI runners), use `git::https://github.com/adamwshero/terraform-aws-api-gateway.git//.?ref=1.5.0` instead. Terragrunt 1.x runs OpenTofu (`tofu`) by default. To run Terraform, set `TG_TF_PATH=terraform` or pass `--tf-path terraform`. Older layouts with an `include` block without a label and a root `terragrunt.hcl` still work, but Terragrunt warns about both.
+Where no SSH key is set up for GitHub (for example on some CI runners), use `git::https://github.com/adamwshero/terraform-aws-api-gateway.git//.?ref=1.6.0` instead. Terragrunt 1.x runs OpenTofu (`tofu`) by default. To run Terraform, set `TG_TF_PATH=terraform` or pass `--tf-path terraform`. Older layouts with an `include` block without a label and a root `terragrunt.hcl` still work, but Terragrunt warns about both.
 
 ## Tested Versions
 

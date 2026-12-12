@@ -10,7 +10,7 @@ include "root" {
 }
 
 terraform {
-  source = "tfr:///adamwshero/api-gateway/aws?version=1.6.0"
+  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.6.0"
 }
 
 locals {
