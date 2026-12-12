@@ -1,0 +1,176 @@
+# Unit tests with a mocked AWS provider: no AWS account or credentials needed.
+# Run from the repository root: terraform init && terraform test   (Terraform >= 1.7)
+
+mock_provider "aws" {
+  # The stage validates its access log destination as an ARN, so the mocked log group needs a real-looking one.
+  mock_resource "aws_cloudwatch_log_group" {
+    defaults = {
+      arn = "arn:aws:logs:us-east-1:111111111111:log-group:unit-test"
+    }
+  }
+}
+
+variables {
+  api_name           = "unit-test-api"
+  openapi_definition = <<-EOT
+    openapi: 3.0.1
+    info:
+      title: unit-test-api
+      version: "1.0"
+    paths: {}
+  EOT
+  access_log_format  = "{\"requestId\":\"$context.requestId\"}"
+  stage_names        = ["dev"]
+  rest_api_policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Principal = "*", Action = "execute-api:Invoke", Resource = "execute-api:/*" }]
+  })
+}
+
+# Issue #17: an API without a custom domain must not create domain resources or mappings.
+run "no_custom_domain" {
+  command = plan
+
+  variables {
+    create_api_domain_name = false
+    domain_names           = null
+  }
+
+  assert {
+    condition = (
+      length(aws_api_gateway_domain_name.regional_acm) + length(aws_api_gateway_domain_name.regional_iam) +
+      length(aws_api_gateway_domain_name.edge_acm) + length(aws_api_gateway_domain_name.edge_iam) == 0
+    )
+    error_message = "No custom domain was requested, so no domain names may be created."
+  }
+
+  assert {
+    condition = (
+      length(aws_api_gateway_base_path_mapping.existing) + length(aws_api_gateway_base_path_mapping.regional_acm) +
+      length(aws_api_gateway_base_path_mapping.regional_iam) + length(aws_api_gateway_base_path_mapping.edge_acm) +
+      length(aws_api_gateway_base_path_mapping.edge_iam) == 0
+    )
+    error_message = "No custom domain was requested, so no base path mappings may be created."
+  }
+}
+
+# Mapping to domains created elsewhere must not create (and later destroy) those domains.
+run "existing_custom_domain" {
+  command = plan
+
+  variables {
+    create_api_domain_name = false
+    domain_names           = ["api.example.com"]
+  }
+
+  assert {
+    condition     = length(aws_api_gateway_base_path_mapping.existing) == 1
+    error_message = "An existing domain must get one base path mapping per stage."
+  }
+
+  assert {
+    condition     = length(aws_api_gateway_domain_name.regional_acm) + length(aws_api_gateway_domain_name.edge_acm) == 0
+    error_message = "An existing domain is owned elsewhere and must not be created by this module."
+  }
+}
+
+# Each stage gets its own regional domain and mapping.
+run "new_regional_domain_per_stage" {
+  command = plan
+
+  variables {
+    stage_names            = ["dev", "prod"]
+    endpoint_type          = "REGIONAL"
+    create_api_domain_name = true
+    certificate_type       = "ACM"
+    domain_names           = ["dev.example.com", "prod.example.com"]
+    domain_certificate_arn = "arn:aws:acm:us-east-1:111111111111:certificate/11111111-1111-1111-1111-111111111111"
+  }
+
+  assert {
+    condition     = length(aws_api_gateway_domain_name.regional_acm) == 2 && length(aws_api_gateway_base_path_mapping.regional_acm) == 2
+    error_message = "Two stages with two domains must create two regional domains and two mappings."
+  }
+
+  assert {
+    condition     = aws_api_gateway_domain_name.regional_acm[1].domain_name == "prod.example.com"
+    error_message = "Domains must line up with stages by position."
+  }
+}
+
+# Usage plans must work without API keys. The keys were skipped but their usage plan keys were not ("Invalid index").
+run "usage_plan_without_api_keys" {
+  command = plan
+
+  variables {
+    create_usage_plan = true
+    enable_api_key    = false
+    api_keys          = [{ name = "partner", key_type = "API_KEY", usage_plan = "basic" }]
+    usage_plans = [{
+      name        = "basic", description = "Basic plan.", burst_limit = 5, rate_limit = 10,
+      quota_limit = 1000, quota_offset = 0, quota_period = "WEEK", stages = ["dev"]
+    }]
+  }
+
+  assert {
+    condition     = length(aws_api_gateway_usage_plan.this) == 1
+    error_message = "The usage plan must still be created when API keys are off."
+  }
+
+  assert {
+    condition     = length(aws_api_gateway_api_key.this) == 0 && length(aws_api_gateway_usage_plan_key.this) == 0
+    error_message = "With enable_api_key = false there are no keys, so nothing may try to attach one."
+  }
+}
+
+# The module must plan before any stage exists, and the stage outputs must say "none" rather than fail.
+run "no_stages_yet" {
+  command = plan
+
+  variables {
+    stage_names = []
+  }
+
+  assert {
+    condition     = output.api_gateway_rest_api_stage_invoke_url == null && output.api_gateway_rest_api_stage_arn == null
+    error_message = "With no stages the stage outputs must be null."
+  }
+}
+
+# Provider 5.75.0 made canary_settings.deployment_id required; the canary inputs must still reach the stage.
+run "canary_settings_reach_the_stage" {
+  command = plan
+
+  variables {
+    enable_canary            = true
+    percent_traffic          = 10
+    stage_variables          = { backend = "main" }
+    stage_variable_overrides = { backend = "canary" }
+  }
+
+  assert {
+    condition     = aws_api_gateway_stage.this[0].canary_settings[0].percent_traffic == 10
+    error_message = "percent_traffic must be passed to the stage's canary settings."
+  }
+
+  assert {
+    condition     = aws_api_gateway_stage.this[0].canary_settings[0].stage_variable_overrides["backend"] == "canary"
+    error_message = "Canary traffic must see the overridden stage variables."
+  }
+}
+
+# With redeploy_on_every_apply = false the redeploy trigger may only depend on inputs, never on the clock,
+# so it is known while planning and a plan with no changes can be clean. (Whether the deployment is really
+# kept needs the real provider: the mocked one cannot tell a replacement from an update.)
+run "redeploy_trigger_is_not_time_based" {
+  command = plan
+
+  variables {
+    redeploy_on_every_apply = false
+  }
+
+  assert {
+    condition     = aws_api_gateway_deployment.this[0].triggers["redeployment"] != ""
+    error_message = "The redeploy trigger must be known at plan time when redeploy_on_every_apply is false."
+  }
+}
