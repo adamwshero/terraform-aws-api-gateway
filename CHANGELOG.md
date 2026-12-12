@@ -7,7 +7,7 @@ FEATURE:
 NOTES:
   * A release captures the API definition and the resource policy when it is created, so rolling back also rolls back the policy. Stage settings, WAF, API keys and usage plans are not part of a release.
 
-## 1.5.0 (Unreleased)
+## 1.5.0 (December 12, 2026)
 
 FEATURE:
   * Supports AWS provider `>= 5.75.0, < 6.0.0`. Provider 5.75.0 made `canary_settings.deployment_id` required on `aws_api_gateway_stage`, which is why 1.4.x pinned the provider below it. Ported from [#20](https://github.com/adamwshero/terraform-aws-api-gateway/pull/20) by davkar3n.
@@ -32,6 +32,7 @@ CHORE:
   * Removed the commented-out Terragrunt block from `versions.tf`; Terragrunt is not a provider.
   * CI runs tflint with every Terraform rule (`.tflint.hcl`). The 17 unused input variables are reported without failing until they are removed in 2.0.0.
   * Pull request template with a checklist (changelog, README, tests, examples, upgrade impact).
+  * pre-commit pins terraform-docs to 0.25.1 (it used `latest`, so the README tables changed format whenever a new version shipped), and CI fails when the generated part of the README is out of date.
   * The `models` input has a description, and the usage plan name and description no longer use deprecated interpolation (same values; unit tests cover them).
   * The stage description takes "Deployed on" from the deployment's `created_date` instead of `timestamp()`.
 

@@ -70,6 +70,24 @@ jobs:
         continue-on-error: true
         run: tflint --format compact --enable-rule=terraform_unused_declarations
 
+  readme:
+    name: README generated block is up to date (terraform-docs 0.25.1)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install terraform-docs
+        run: |
+          curl -sSfL -o terraform-docs.tar.gz https://github.com/terraform-docs/terraform-docs/releases/download/v0.25.1/terraform-docs-v0.25.1-linux-amd64.tar.gz
+          curl -sSfL -o sha256sum.txt https://github.com/terraform-docs/terraform-docs/releases/download/v0.25.1/terraform-docs-v0.25.1.sha256sum
+          grep ' terraform-docs-v0.25.1-linux-amd64.tar.gz$' sha256sum.txt | sed 's/terraform-docs-v0.25.1-linux-amd64.tar.gz/terraform-docs.tar.gz/' | sha256sum -c -
+          tar -xzf terraform-docs.tar.gz terraform-docs && sudo mv terraform-docs /usr/local/bin/terraform-docs && rm terraform-docs.tar.gz sha256sum.txt
+
+      # Same command as the pre-commit hook, in check mode: fails if the block between
+      # BEGIN_TF_DOCS and END_TF_DOCS differs from what terraform-docs generates.
+      - name: Check README
+        run: terraform-docs markdown --output-file README.md --output-check .
+
   root-module-init:
     # Terragrunt runs the module as the root module, so `terraform init` reads every file in the
     # repository. This catches files that older Terraform versions cannot parse.
