@@ -39,13 +39,37 @@ jobs:
           EOF
 
       - name: Init
-        run: terraform init -backend=false -input=false
+        run: terraform init -backend=false -input=false -test-directory=test
 
       - name: Validate
         run: terraform validate
 
+      # The tests live in test/, not the default tests/, so `terraform init` on Terraform 1.6 to 1.10
+      # (for example under Terragrunt) does not try to parse them.
       - name: Unit tests (mocked AWS provider, no credentials)
-        run: terraform test
+        run: terraform test -test-directory=test
+
+  root-module-init:
+    # Terragrunt runs the module as the root module, so `terraform init` reads every file in the
+    # repository. This catches files that older Terraform versions cannot parse.
+    name: init and validate as a root module (Terraform ${{ matrix.terraform }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        terraform: ["1.5.7", "1.6.6", "1.10.5"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ matrix.terraform }}
+          terraform_wrapper: false
+
+      - name: Init and validate
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
 
   minimum-terraform:
     name: validate on the oldest supported Terraform (0.13.1)
@@ -72,3 +96,35 @@ jobs:
         run: |
           terraform init -backend=false -input=false
           terraform validate
+
+  examples:
+    name: validate examples (AWS provider ${{ matrix.aws_provider }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        aws_provider: ["5.75.0", "5.100.0"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Validate every example with Terraform files
+        run: |
+          for dir in examples/*/; do
+            ls "$dir"*.tf >/dev/null 2>&1 || continue
+            echo "::group::$dir"
+            cat > "${dir}ci_override.tf" <<EOF
+          terraform {
+            required_providers {
+              aws = { source = "hashicorp/aws", version = "${{ matrix.aws_provider }}" }
+            }
+          }
+          EOF
+            terraform -chdir="$dir" init -backend=false -input=false
+            terraform -chdir="$dir" validate
+            echo "::endgroup::"
+          done

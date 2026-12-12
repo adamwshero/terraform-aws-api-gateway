@@ -191,119 +191,72 @@ module "api_gateway" {
   _ In the case where we are using private link + VPC Link to connect a REST API to a target service, it is important to know that the integration URI needed for the API integration request needs to match the domain/cert that is being used at the ALB level closest to the target service. Do not point the integration URI to the network load balancer. If the ALB listener for the application has a cert attached for `_.nonprod.mycompany.com`, the integration URI for the API needs to also use that domain `(e.g. my-app.nonprod.mycompany.com)` to avoid a cert mismatch error.
   <br>
 
-### Terraform Basic Example
+## Examples
 
-```
-module "rest-api" {
-  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.5.0"
+Each example folder can be applied as written. See its README for details.
 
-  api_name          = "my-app-dev"
-  description       = "Development API for the My App service."
-  endpoint_type     = "REGIONAL"
-  put_rest_api_mode = "merge"   // Toggle to `overwrite` only when renaming a resource path or removing a resource from the openapi definition.
+- [basic](examples/basic): one stage and no custom domain. The smallest working setup.
+- [complete](examples/complete): two stages with method settings, a usage plan and API key, a model, a resource policy, WAF, X-Ray, access logging, and optional custom domains and canary.
+- [private](examples/private): a `PRIVATE` API reachable only through an interface VPC endpoint.
+- [terragrunt](examples/terragrunt): the module as a Terragrunt unit, with a `root.hcl` and a labeled `include` block.
+- [terraform](examples/terraform) and [nodomainmode](examples/nodomainmode): earlier examples, kept for reference.
 
-  // API Definition & Vars
-  openapi_definition = templatefile("${path.module}/openapi.yaml",
-    {
-      endpoint_uri             = "https://my-app.nonprod.company.com/my_app_path"
-      authorizer_invoke_arn    = "arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/arn:aws:lambda:us-east-1:111111111111:function:my-app-dev/invocation"
-      authorizer_execution_arn = "arn:aws:iam::111111111111:role/my-app-dev"
-    }
-  )
+### Terraform
 
-  // Stage Settings
-  stage_names           = ["dev"]
-  stage_description     = "Development stage for My App API"
-  log_group_name        = "/aws/apigateway/access/my_app/dev"
-  access_log_format     = templatefile("${path.module}/log_format.json.tpl", {})
+```hcl
+module "api_gateway" {
+  source  = "adamwshero/api-gateway/aws"
+  version = "~> 1.5"
 
-  // Method Settings
-  method_settings = {
-    "dev /*/*" = {
-      metrics_enabled                            = true
-      logging_level                              = "INFO"
-      data_trace_enabled                         = true
-      throttling_burst_limit                     = 100
-      throttling_rate_limit                      = 100
-      caching_enabled                            = true
-      cache_ttl_in_seconds                       = 300
-      cache_data_encrypted                       = true
-      require_authorization_for_cache_control    = true
-      unauthorized_cache_control_header_strategy = "FAIL_WITH_403"
-    }
-  }
+  api_name           = "my-api"
+  endpoint_type      = "REGIONAL"
+  openapi_definition = file("${path.module}/openapi.yaml")
 
-  // Security
-  enable_waf = false
+  redeploy_on_every_apply = false
+  stage_names             = ["dev"]
+  cache_cluster_enabled   = false
 
-  // Execution Role
-  cloudwatch_role_arn = "arn:aws:iam::111111111111:role/my-app"
+  log_group_name      = "/aws/apigateway/my-api"
+  access_log_format   = jsonencode({ requestId = "$context.requestId", status = "$context.status" })
+  cloudwatch_role_arn = "arn:aws:iam::111111111111:role/apigateway-cloudwatch"
 
-  // Usage Plans & API Keys
-  create_usage_plan = false
-  enable_api_key    = false
-
-  tags = local.tags
+  create_rest_api_policy = false
 }
 ```
 
-### Terragrunt Basic Example
+### Terragrunt
 
-```
+```hcl
+include "root" {
+  path = find_in_parent_folders("root.hcl")
+}
+
 terraform {
-  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.5.0"
+  source = "tfr:///adamwshero/api-gateway/aws?version=1.5.0"
 }
 
 inputs = {
-  api_name          = "my-app-dev"
-  description       = "Development API for the My App service."
-  endpoint_type     = "REGIONAL"
-  put_rest_api_mode = "merge"   // Toggle to `overwrite` only when renaming a resource path or removing a resource from the openapi definition.
-
-  // API Definition & Vars
-  openapi_definition = templatefile("${get_terragrunt_dir()}/openapi.yaml",
-    {
-      endpoint_uri             = "https://my-app.nonprod.company.com/my_app_path"
-      authorizer_invoke_arn    = "arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/arn:aws:lambda:us-east-1:111111111111:function:my-app-dev/invocation"
-      authorizer_execution_arn = "arn:aws:iam::111111111111:role/my-app-dev"
-    }
-  )
-
-  // Stage Settings
-  stage_names       = ["dev"]
-  stage_description = "Development stage for My App API"
-  log_group_name    = "/aws/apigateway/access/my_app/dev"
-  access_log_format = templatefile("${get_terragrunt_dir()}/log_format.json.tpl", {})
-
-  // Method Settings
-  method_settings = {
-    "dev /*/*" = {
-      metrics_enabled                            = true
-      logging_level                              = "INFO"
-      data_trace_enabled                         = true
-      throttling_burst_limit                     = 100
-      throttling_rate_limit                      = 100
-      caching_enabled                            = true
-      cache_ttl_in_seconds                       = 300
-      cache_data_encrypted                       = true
-      require_authorization_for_cache_control    = true
-      unauthorized_cache_control_header_strategy = "FAIL_WITH_403"
-    }
-  }
-
-  // Security
-  enable_waf = false
-
-  // Execution Role
-  cloudwatch_role_arn = "arn:aws:iam::111111111111:role/my-app"
-
-  // Usage Plans & API Keys
-  create_usage_plan = false
-  enable_api_key    = false
-
-  tags = local.tags
+  api_name           = "my-api"
+  endpoint_type      = "REGIONAL"
+  openapi_definition = file("${get_terragrunt_dir()}/openapi.yaml")
+  stage_names        = ["dev"]
+  # ...the same inputs as the Terraform example
 }
 ```
+
+Terragrunt 1.x runs OpenTofu (`tofu`) by default. To run Terraform, set `TG_TF_PATH=terraform` or pass `--tf-path terraform`. Older layouts with an `include` block without a label and a root `terragrunt.hcl` still work, but Terragrunt warns about both.
+
+## Tested Versions
+
+The module sets only minimum versions (and, in 1.5.x, a maximum below AWS provider 6.0). Pin exact versions in your own configuration and lock file.
+
+| Tool | Versions | How |
+|---|---|---|
+| Terraform | 1.17.3 | Unit tests, and applies in an AWS account of every example and the custom domain, WAF, API key and PRIVATE cases |
+| Terraform | 1.5.7, 1.6.6, 1.10.5 | CI: `terraform init` and `validate` of the whole repository as a root module, as Terragrunt runs it |
+| Terraform | 0.13.1 | CI: `validate` on the oldest version `required_version` allows |
+| AWS provider | 5.75.0, 5.100.0 | CI on every pull request; applies in an AWS account on both |
+| Terragrunt | 1.2.4 | `plan` of the Terragrunt example with Terraform 1.17.3 and 1.7.0 (`TG_TF_PATH`) |
 
 ## Supporting Articles & Documentation
 

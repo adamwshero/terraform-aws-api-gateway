@@ -1,0 +1,21 @@
+openapi: 3.0.1
+info:
+  title: terragrunt-example
+  version: "1.0"
+paths:
+  /hello:
+    get:
+      responses:
+        "200":
+          description: OK
+      # A mock integration answers without a backend, so the example works as written.
+      x-amazon-apigateway-integration:
+        type: mock
+        passthroughBehavior: when_no_match
+        requestTemplates:
+          application/json: '{"statusCode": 200}'
+        responses:
+          default:
+            statusCode: "200"
+            responseTemplates:
+              application/json: '{"message": "hello"}'

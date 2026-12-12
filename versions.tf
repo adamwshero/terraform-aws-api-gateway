@@ -6,12 +6,5 @@ terraform {
       source  = "hashicorp/aws"
       version = ">= 5.75.0, < 6.0.0"
     }
-
-    # Uncomment the lines below to generate the docs with the requirement
-    # terraform-docs markdown table --output-file README.md --output-mode inject .
-    #     terragrunt = {
-    #      source = "gruntworks/terragrunt"
-    #      version = ">= 0.28.0"
-    #     }
   }
 }
