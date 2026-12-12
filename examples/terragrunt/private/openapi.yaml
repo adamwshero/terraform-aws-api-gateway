@@ -1,6 +1,6 @@
 openapi: 3.0.1
 info:
-  title: terragrunt-example
+  title: terragrunt-private-example
   version: "1.0"
 paths:
   /hello:
@@ -18,4 +18,4 @@ paths:
           default:
             statusCode: "200"
             responseTemplates:
-              application/json: '{"message": "hello"}'
+              application/json: '{"message": "hello from inside the VPC"}'

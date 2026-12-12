@@ -220,14 +220,14 @@ What a release does and does not capture:
 
 ## Examples
 
-Each example folder can be applied as written. See its README for details.
+Examples live in [examples/terraform](examples/terraform) (root configurations you can apply as written) and [examples/terragrunt](examples/terragrunt) (the same examples as Terragrunt units sharing one `root.hcl`):
 
-- [basic](examples/basic): one stage and no custom domain. The smallest working setup.
-- [complete](examples/complete): two stages with method settings, a usage plan and API key, a model, a resource policy, WAF, X-Ray, access logging, and optional custom domains and canary.
-- [private](examples/private): a `PRIVATE` API reachable only through an interface VPC endpoint.
-- [terragrunt](examples/terragrunt): the module as a Terragrunt unit, with a `root.hcl` and a labeled `include` block.
-- [releases](examples/releases): named releases, with promotion from dev to prod and rollback (1.6.0+).
-- [terraform](examples/terraform) and [nodomainmode](examples/nodomainmode): earlier examples, kept for reference.
+| Example | Terraform | Terragrunt | What it shows |
+|---|---|---|---|
+| basic | [terraform/basic](examples/terraform/basic) | [terragrunt/basic](examples/terragrunt/basic) | One stage, no custom domain. The smallest working setup. |
+| complete | [terraform/complete](examples/terraform/complete) | [terragrunt/complete](examples/terragrunt/complete) | Two stages, method settings, usage plan and API key, model, resource policy, WAF, X-Ray, access logging; custom domains and canary as options. |
+| private | [terraform/private](examples/terraform/private) | [terragrunt/private](examples/terragrunt/private) | A `PRIVATE` API that only accepts requests through one VPC endpoint. |
+| releases (1.6.0+) | [terraform/releases](examples/terraform/releases) | [terragrunt/releases](examples/terragrunt/releases) | Named releases: release to dev, promote to prod, roll back. |
 
 ### Terraform
 
@@ -280,11 +280,11 @@ The module sets only minimum versions (and, in 1.5.x, a maximum below AWS provid
 
 | Tool | Versions | How |
 |---|---|---|
-| Terraform | 1.17.3 | Unit tests, and applies in an AWS account of every example and the custom domain, WAF, API key and PRIVATE cases |
+| Terraform | 1.17.3 | Unit tests, and applies in an AWS account of the Terraform examples and the custom domain, WAF, API key and PRIVATE cases |
 | Terraform | 1.5.7, 1.6.6, 1.10.5 | CI: `terraform init` and `validate` of the whole repository as a root module, as Terragrunt runs it |
 | Terraform | 0.13.1 | CI: `validate` on the oldest version `required_version` allows |
 | AWS provider | 5.75.0, 5.100.0 | CI on every pull request; applies in an AWS account on both |
-| Terragrunt | 1.2.4 | `plan` of the Terragrunt example with Terraform 1.17.3 and 1.7.0 (`TG_TF_PATH`) |
+| Terragrunt | 1.2.4 | `plan` of every Terragrunt example with Terraform 1.17.3 (and of the earlier single example with 1.7.0), through `TG_TF_PATH`; CI runs `terragrunt hcl fmt --check` and `hcl validate` |
 
 ## Supporting Articles & Documentation
 

@@ -1,5 +1,6 @@
-# Basic example: a REGIONAL REST API with one stage and no custom domain.
-# It creates everything it needs, so `terraform init && terraform apply` works as written.
+# Releases example (1.6.0+): named deployments that are kept, so a stage can be promoted to the
+# release another stage tested, or rolled back to an earlier one, without redeploying.
+# See README.md for a walkthrough.
 #
 # Note: the module manages the region's API Gateway account settings (aws_api_gateway_account).
 # Applying it sets the region's CloudWatch logging role to cloudwatch_role_arn (or the role created
@@ -27,13 +28,31 @@ variable "region" {
 variable "name" {
   description = "Name for the API and the resources created with it."
   type        = string
-  default     = "basic-example"
+  default     = "releases-example"
 }
 
 variable "cloudwatch_role_arn" {
   description = "An existing role API Gateway can use to write CloudWatch logs. When null, one is created."
   type        = string
   default     = null
+}
+
+variable "message" {
+  description = "What GET /hello returns. Change it to stand in for a change to the API."
+  type        = string
+  default     = "v1"
+}
+
+variable "releases" {
+  description = "Releases to keep. Add a name in the same apply as a change to the API."
+  type        = list(string)
+  default     = ["v1"]
+}
+
+variable "stage_releases" {
+  description = "The release each stage serves."
+  type        = map(string)
+  default     = { dev = "v1", prod = "v1" }
 }
 
 resource "aws_iam_role" "cloudwatch" {
@@ -54,27 +73,31 @@ resource "aws_iam_role_policy_attachment" "cloudwatch" {
 }
 
 module "api_gateway" {
-  source = "../../"
+  source = "../../../"
 
   api_name           = var.name
   endpoint_type      = "REGIONAL"
-  openapi_definition = file("${path.module}/openapi.yaml")
+  openapi_definition = templatefile("${path.module}/openapi.yaml", { message = var.message })
 
-  stage_names           = ["dev"]
-  cache_cluster_enabled = false # the module turns on a cache cluster (billed hourly) unless told not to
+  stage_names           = ["dev", "prod"]
+  cache_cluster_enabled = false
+
+  releases       = var.releases
+  stage_releases = var.stage_releases
 
   log_group_name      = "/aws/apigateway/${var.name}"
-  access_log_format   = jsonencode({ requestId = "$context.requestId", ip = "$context.identity.sourceIp", status = "$context.status" })
+  access_log_format   = jsonencode({ requestId = "$context.requestId", status = "$context.status" })
   cloudwatch_role_arn = var.cloudwatch_role_arn != null ? var.cloudwatch_role_arn : aws_iam_role.cloudwatch[0].arn
 
-  # The module creates a resource policy unless told not to; this public API does not need one.
   create_rest_api_policy = false
 
   # API Gateway checks the role's permissions when the account setting is applied.
   depends_on = [aws_iam_role_policy_attachment.cloudwatch]
 }
 
-output "invoke_url" {
-  description = "Call GET <invoke_url>/hello."
-  value       = module.api_gateway.api_gateway_rest_api_stage_invoke_url
+output "invoke_urls" {
+  description = "Call GET <url>/hello on each stage."
+  value = {
+    for stage in ["dev", "prod"] : stage => "https://${module.api_gateway.api_gateway_rest_api_id}.execute-api.${var.region}.amazonaws.com/${stage}"
+  }
 }

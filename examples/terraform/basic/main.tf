@@ -1,6 +1,5 @@
-# Private example: a PRIVATE REST API that only accepts requests arriving through one interface VPC
-# endpoint for execute-api. The resource policy is what lets callers in; a PRIVATE API cannot be
-# deployed without one, and the module creates the policy before the deployment.
+# Basic example: a REGIONAL REST API with one stage and no custom domain.
+# It creates everything it needs, so `terraform init && terraform apply` works as written.
 #
 # Note: the module manages the region's API Gateway account settings (aws_api_gateway_account).
 # Applying it sets the region's CloudWatch logging role to cloudwatch_role_arn (or the role created
@@ -28,12 +27,7 @@ variable "region" {
 variable "name" {
   description = "Name for the API and the resources created with it."
   type        = string
-  default     = "private-example"
-}
-
-variable "vpc_endpoint_id" {
-  description = "ID of an interface VPC endpoint for execute-api (com.amazonaws.<region>.execute-api) in the VPC that calls the API."
-  type        = string
+  default     = "basic-example"
 }
 
 variable "cloudwatch_role_arn" {
@@ -60,38 +54,27 @@ resource "aws_iam_role_policy_attachment" "cloudwatch" {
 }
 
 module "api_gateway" {
-  source = "../../"
+  source = "../../../"
 
   api_name           = var.name
-  endpoint_type      = "PRIVATE"
-  put_rest_api_mode  = "merge"
+  endpoint_type      = "REGIONAL"
   openapi_definition = file("${path.module}/openapi.yaml")
 
-  redeploy_on_every_apply = false
-  stage_names             = ["dev"]
-  cache_cluster_enabled   = false
+  stage_names           = ["dev"]
+  cache_cluster_enabled = false # the module turns on a cache cluster (billed hourly) unless told not to
 
   log_group_name      = "/aws/apigateway/${var.name}"
-  access_log_format   = jsonencode({ requestId = "$context.requestId", vpce = "$context.identity.vpceId", status = "$context.status" })
+  access_log_format   = jsonencode({ requestId = "$context.requestId", ip = "$context.identity.sourceIp", status = "$context.status" })
   cloudwatch_role_arn = var.cloudwatch_role_arn != null ? var.cloudwatch_role_arn : aws_iam_role.cloudwatch[0].arn
 
-  # Only requests that come through the VPC endpoint are allowed.
-  rest_api_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Principal = "*"
-      Action    = "execute-api:Invoke"
-      Resource  = "execute-api:/*"
-      Condition = { StringEquals = { "aws:SourceVpce" = var.vpc_endpoint_id } }
-    }]
-  })
+  # The module creates a resource policy unless told not to; this public API does not need one.
+  create_rest_api_policy = false
 
   # API Gateway checks the role's permissions when the account setting is applied.
   depends_on = [aws_iam_role_policy_attachment.cloudwatch]
 }
 
 output "invoke_url" {
-  description = "Call GET <invoke_url>/hello from inside the VPC (with private DNS enabled on the VPC endpoint)."
+  description = "Call GET <invoke_url>/hello."
   value       = module.api_gateway.api_gateway_rest_api_stage_invoke_url
 }

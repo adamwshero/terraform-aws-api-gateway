@@ -1,6 +1,6 @@
-# Releases example (1.6.0+): named deployments that are kept, so a stage can be promoted to the
-# release another stage tested, or rolled back to an earlier one, without redeploying.
-# See README.md for a walkthrough.
+# Private example: a PRIVATE REST API that only accepts requests arriving through one interface VPC
+# endpoint for execute-api. The resource policy is what lets callers in; a PRIVATE API cannot be
+# deployed without one, and the module creates the policy before the deployment.
 #
 # Note: the module manages the region's API Gateway account settings (aws_api_gateway_account).
 # Applying it sets the region's CloudWatch logging role to cloudwatch_role_arn (or the role created
@@ -28,31 +28,18 @@ variable "region" {
 variable "name" {
   description = "Name for the API and the resources created with it."
   type        = string
-  default     = "releases-example"
+  default     = "private-example"
+}
+
+variable "vpc_endpoint_id" {
+  description = "ID of an interface VPC endpoint for execute-api (com.amazonaws.<region>.execute-api) in the VPC that calls the API."
+  type        = string
 }
 
 variable "cloudwatch_role_arn" {
   description = "An existing role API Gateway can use to write CloudWatch logs. When null, one is created."
   type        = string
   default     = null
-}
-
-variable "message" {
-  description = "What GET /hello returns. Change it to stand in for a change to the API."
-  type        = string
-  default     = "v1"
-}
-
-variable "releases" {
-  description = "Releases to keep. Add a name in the same apply as a change to the API."
-  type        = list(string)
-  default     = ["v1"]
-}
-
-variable "stage_releases" {
-  description = "The release each stage serves."
-  type        = map(string)
-  default     = { dev = "v1", prod = "v1" }
 }
 
 resource "aws_iam_role" "cloudwatch" {
@@ -73,31 +60,38 @@ resource "aws_iam_role_policy_attachment" "cloudwatch" {
 }
 
 module "api_gateway" {
-  source = "../../"
+  source = "../../../"
 
   api_name           = var.name
-  endpoint_type      = "REGIONAL"
-  openapi_definition = templatefile("${path.module}/openapi.yaml", { message = var.message })
+  endpoint_type      = "PRIVATE"
+  put_rest_api_mode  = "merge"
+  openapi_definition = file("${path.module}/openapi.yaml")
 
-  stage_names           = ["dev", "prod"]
-  cache_cluster_enabled = false
-
-  releases       = var.releases
-  stage_releases = var.stage_releases
+  redeploy_on_every_apply = false
+  stage_names             = ["dev"]
+  cache_cluster_enabled   = false
 
   log_group_name      = "/aws/apigateway/${var.name}"
-  access_log_format   = jsonencode({ requestId = "$context.requestId", status = "$context.status" })
+  access_log_format   = jsonencode({ requestId = "$context.requestId", vpce = "$context.identity.vpceId", status = "$context.status" })
   cloudwatch_role_arn = var.cloudwatch_role_arn != null ? var.cloudwatch_role_arn : aws_iam_role.cloudwatch[0].arn
 
-  create_rest_api_policy = false
+  # Only requests that come through the VPC endpoint are allowed.
+  rest_api_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = "*"
+      Action    = "execute-api:Invoke"
+      Resource  = "execute-api:/*"
+      Condition = { StringEquals = { "aws:SourceVpce" = var.vpc_endpoint_id } }
+    }]
+  })
 
   # API Gateway checks the role's permissions when the account setting is applied.
   depends_on = [aws_iam_role_policy_attachment.cloudwatch]
 }
 
-output "invoke_urls" {
-  description = "Call GET <url>/hello on each stage."
-  value = {
-    for stage in ["dev", "prod"] : stage => "https://${module.api_gateway.api_gateway_rest_api_id}.execute-api.${var.region}.amazonaws.com/${stage}"
-  }
+output "invoke_url" {
+  description = "Call GET <invoke_url>/hello from inside the VPC (with private DNS enabled on the VPC endpoint)."
+  value       = module.api_gateway.api_gateway_rest_api_stage_invoke_url
 }
