@@ -20,7 +20,7 @@ CHORE:
 
 NOTES:
   * Known issue (also in 1.4.x): the resource policy is created once per stage. Removing a stage destroys one copy, and that deletes the API's policy until the next `apply` puts it back. In between, a `PRIVATE` API refuses requests, and an API whose policy restricts callers (for example an IP allowlist) is open to everyone. Run `apply` twice when removing a stage. A fix needs Terraform 1.7, so it is planned for 2.0.0.
-  * Canary: the canary uses the same deployment as the stage. Requests in the canary share see `stage_variable_overrides`, so integrations that read stage variables can send that share to a different backend. It does not test a new API definition.
+  * Canary: the canary uses the same deployment as the stage. Requests in the canary share see `stage_variable_overrides`, so integrations that read stage variables can send that share to a different backend. It does not test a new API definition. With access logging on, API Gateway also creates a `<log_group_name>/Canary` log group that Terraform does not manage, so it stays after a destroy.
   * Version 1.4.1 on the Terraform Registry points at a commit that fails `terraform init` (`senitive` typo in outputs.tf). Use 1.4.2 or later. The git tag `1.4.1` points at the fixed commit.
 
 ## 1.4.2 (February 6, 2026)

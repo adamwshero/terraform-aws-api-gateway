@@ -99,6 +99,7 @@ Build RESTful APIs optimized for serverless workloads and HTTP backends using HT
   - The resource policy is created once per stage. Removing a stage destroys one copy, and that deletes the API's policy until the next `apply` puts it back. In between, a `PRIVATE` API refuses requests, and an API whose policy restricts callers (for example an IP allowlist) is open to everyone. Run `apply` twice when removing a stage. This is planned to be fixed in 2.0.0.
 - (Canary)
   - The canary uses the same deployment as the stage (`canary_settings.deployment_id` is required since AWS provider 5.75.0). Requests in the canary share (`percent_traffic`) see `stage_variable_overrides`, so integrations that read stage variables can send that share to a different backend. It does not test a new API definition.
+  - With access logging on, API Gateway writes canary requests to `<log_group_name>/Canary`, a log group it creates itself. Terraform does not manage it, so it stays after a destroy.
   - Domain names supports only one ACM Certificate for all the domain names, so the certificate must be valid for all the chosen domain names.
 - (Using Existing Domains) \* In the case where you need to use an existing domain (e.g. `create_api_domain_name = false`), ensure that both `domain_names` and `domain_base_path` are set to the desired values.
   <br>
