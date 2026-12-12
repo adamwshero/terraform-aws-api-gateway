@@ -19,7 +19,7 @@ CHORE:
   * Examples: version references, the `put_rest_api_mode` typo, removed `cloudwatch_policy_name` (not an input), and valid Terraform syntax in the Terraform examples.
 
 NOTES:
-  * Known issue (also in 1.4.x): the resource policy is created once per stage. Removing a stage destroys one copy, and that deletes the API's policy until the next `apply` puts it back. A `PRIVATE` API refuses requests in between. Run `apply` twice when removing a stage. A fix needs Terraform 1.7, so it is planned for 2.0.0.
+  * Known issue (also in 1.4.x): the resource policy is created once per stage. Removing a stage destroys one copy, and that deletes the API's policy until the next `apply` puts it back. In between, a `PRIVATE` API refuses requests, and an API whose policy restricts callers (for example an IP allowlist) is open to everyone. Run `apply` twice when removing a stage. A fix needs Terraform 1.7, so it is planned for 2.0.0.
   * Canary: the canary uses the same deployment as the stage. Requests in the canary share see `stage_variable_overrides`, so integrations that read stage variables can send that share to a different backend. It does not test a new API definition.
   * Version 1.4.1 on the Terraform Registry points at a commit that fails `terraform init` (`senitive` typo in outputs.tf). Use 1.4.2 or later. The git tag `1.4.1` points at the fixed commit.
 

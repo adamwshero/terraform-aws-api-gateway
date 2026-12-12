@@ -1,5 +1,5 @@
 # Unit tests with a mocked AWS provider: no AWS account or credentials needed.
-# Run from the repository root: terraform init && terraform test   (Terraform >= 1.7)
+# Run from the repository root: terraform init && terraform test   (Terraform >= 1.11, for override_during)
 
 mock_provider "aws" {
   # The stage validates its access log destination as an ARN, so the mocked log group needs a real-looking one.

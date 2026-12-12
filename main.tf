@@ -34,8 +34,10 @@ resource "aws_api_gateway_deployment" "this" {
 
   # A PRIVATE REST API cannot be deployed before its resource policy exists
   # ("Private REST API doesn't have a resource policy attached to it", #16).
+  # Models are in the redeploy trigger, so deploy after they are updated too.
   depends_on = [
-    aws_api_gateway_rest_api_policy.this
+    aws_api_gateway_rest_api_policy.this,
+    aws_api_gateway_model.this,
   ]
 }
 
