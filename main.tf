@@ -194,7 +194,7 @@ resource "aws_wafv2_web_acl_association" "this" {
 
 # EXISTING custom domain name
 resource "aws_api_gateway_base_path_mapping" "existing" {
-  count = ! var.create_api_domain_name && length(coalesce(var.domain_names, [])) > 0 && length(var.stage_names) > 0 ? length(var.stage_names) : 0
+  count = !var.create_api_domain_name && length(coalesce(var.domain_names, [])) > 0 && length(var.stage_names) > 0 ? length(var.stage_names) : 0
 
   api_id      = aws_api_gateway_rest_api.this.id
   domain_name = var.domain_names[count.index]
