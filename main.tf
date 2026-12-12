@@ -16,28 +16,17 @@ resource "aws_api_gateway_deployment" "this" {
   rest_api_id = aws_api_gateway_rest_api.this.id
   description = "Managed by Terraform"
   triggers = {
-    # NOTE: The configuration below will satisfy ordering considerations,
-    #       but not pick up all future REST API changes. More advanced patterns
-    #       are possible, such as using the filesha1() function against the
-    #       Terraform configuration file(s) or removing the .id references to
-    #       calculate a hash against whole resources. Be aware that using whole
-    #       resources will show a difference after the initial implementation.
-    #       It will stabilize to only change when resources change afterwards.
-
-    #       We can use this method if we want to isolate deploys to a specific
-    #       resource or resource attribute. But for now we just deploy every time
-    #       with {timestamp()}.
-    #       https://github.com/hashicorp/terraform-provider-aws/issues/162
-
-    # redeployment = sha1(jsonencode([
-    #   aws_api_gateway_rest_api.this.body
-    #   ]
-    # ))
-
-    # We deploy the API every time Terraform is applied instead of using the
-    # above method of only applying when the body of the openapi.yaml is
-    # updated.
-    redeployment = "${timestamp()}"
+    # By default the API is redeployed on every apply, so the stage always
+    # serves the current definition. With redeploy_on_every_apply = false it is
+    # redeployed only when an input that changes the deployed API changes.
+    # https://github.com/hashicorp/terraform-provider-aws/issues/162
+    redeployment = var.redeploy_on_every_apply ? timestamp() : sha1(jsonencode([
+      var.openapi_definition,
+      var.put_rest_api_mode,
+      var.rest_api_policy,
+      var.models,
+      var.redeployment_triggers,
+    ]))
   }
   lifecycle {
     create_before_destroy = true
@@ -55,7 +44,7 @@ resource "aws_api_gateway_stage" "this" {
 
   rest_api_id           = aws_api_gateway_rest_api.this.id
   stage_name            = var.stage_names[count.index]
-  description           = "${coalesce(var.stage_description, "Managed by Terraform")} - Deployed on ${timestamp()}"
+  description           = "${coalesce(var.stage_description, "Managed by Terraform")} - Deployed on ${aws_api_gateway_deployment.this[count.index].created_date}"
   documentation_version = var.documentation_version
   deployment_id         = aws_api_gateway_deployment.this[count.index].id
   cache_cluster_enabled = var.cache_cluster_enabled

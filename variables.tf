@@ -34,6 +34,21 @@ variable "endpoint_type" {
   default     = "EDGE"
 }
 
+##################################
+# API Gateway Deployment Settings
+##################################
+variable "redeploy_on_every_apply" {
+  description = "(Optional) Create a new deployment on every apply, as in 1.4.x. Set to `false` to create one only when `openapi_definition`, `put_rest_api_mode`, `rest_api_policy`, `models` or `redeployment_triggers` change, so a plan with no changes is clean. The default will become `false` in 2.0.0."
+  type        = bool
+  default     = true
+}
+
+variable "redeployment_triggers" {
+  description = "(Optional) Extra values that force a new deployment when they change, for API changes made outside this module. Only used when `redeploy_on_every_apply` is `false`."
+  type        = map(string)
+  default     = {}
+}
+
 #############################
 # API Gateway Stage Settings
 #############################
