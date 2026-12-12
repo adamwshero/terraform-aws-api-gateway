@@ -363,7 +363,7 @@ variable "mutual_tls_authentication" {
 }
 
 variable "certificate_type" {
-  description = "This resource currently only supports managing a single value. Valid values: `ACM` or `IAM`. If unspecified, defaults to `acm`"
+  description = "This resource currently only supports managing a single value. Valid values: `ACM` or `IAM`. If unspecified, defaults to `acm`. `IAM` (uploading the certificate body and key) only works with `EDGE` endpoints; AWS rejects it for `REGIONAL` (\"Uploading certificates is not supported for REGIONAL\"), so use `ACM` there."
   type        = string
   default     = "ACM"
 }
