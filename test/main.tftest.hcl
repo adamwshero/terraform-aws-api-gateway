@@ -1,5 +1,8 @@
 # Unit tests with a mocked AWS provider: no AWS account or credentials needed.
-# Run from the repository root: terraform init && terraform test   (Terraform >= 1.11, for override_during)
+# Run from the repository root (Terraform >= 1.11, for override_during):
+#   terraform init -test-directory=test && terraform test -test-directory=test
+# The tests live in test/ rather than the default tests/ because terraform init loads tests/ when the module is
+# the root module (as under Terragrunt), and Terraform 1.6 to 1.10 cannot parse these test files.
 
 mock_provider "aws" {
   # The stage validates its access log destination as an ARN, so the mocked log group needs a real-looking one.

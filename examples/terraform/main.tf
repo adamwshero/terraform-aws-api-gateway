@@ -4,7 +4,7 @@ variable "env" {}
 
 
 module "rest-api" {
-  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.5.0"
+  source = "../../"
 
   api_name      = "my-app-dev"
   description   = "Development API for the My App service."
