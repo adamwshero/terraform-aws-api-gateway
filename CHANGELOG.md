@@ -9,6 +9,9 @@ BUG:
   * Method settings wait for their stage instead of racing it on the first apply.
   * `create_usage_plan = true` with `enable_api_key = false` no longer fails with "Invalid index".
   * Stage outputs are `null` instead of an error when `stage_names = []`.
+  * Method settings keys written as in the examples (`"dev /*/*"`) failed with "'/*/*' is not a valid method path". The leading slash is now removed.
+  * Throttling left out of `method_settings` now defaults to `-1` (no method-level throttle) instead of `0`. The `0` was never sent to AWS, which kept the account limits, so every plan showed the throttle changing.
+  * Resource policies using `execute-api:/...` (as in the examples) are sent with the API's full ARN, which is how AWS stores them, so plans no longer show the policy changing every time.
 
 CHORE:
   * Unit tests (`terraform test` with a mocked AWS provider, no AWS account needed) and a CI workflow.

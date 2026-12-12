@@ -174,3 +174,60 @@ run "redeploy_trigger_is_not_time_based" {
     error_message = "The redeploy trigger must be known at plan time when redeploy_on_every_apply is false."
   }
 }
+
+# The README writes method settings keys as "dev /*/*". API Gateway rejects a leading slash
+# ("'/*/*' is not a valid method path"), so the path must reach the provider as "*/*".
+run "method_settings_key_with_leading_slash" {
+  command = plan
+
+  variables {
+    method_settings = { "dev /*/*" = { metrics_enabled = true } }
+  }
+
+  assert {
+    condition     = aws_api_gateway_method_settings.this["dev /*/*"].method_path == "*/*"
+    error_message = "The method path must not start with a slash."
+  }
+}
+
+# Leaving throttling out must mean "no method-level throttle" (-1). The old default of 0 is never
+# sent to AWS, which keeps the account limits, so every plan showed the throttle changing back to 0.
+run "throttling_left_out_means_no_method_throttle" {
+  command = plan
+
+  variables {
+    method_settings = { "dev */*" = { metrics_enabled = true } }
+  }
+
+  assert {
+    condition = (
+      aws_api_gateway_method_settings.this["dev */*"].settings[0].throttling_burst_limit == -1 &&
+      aws_api_gateway_method_settings.this["dev */*"].settings[0].throttling_rate_limit == -1
+    )
+    error_message = "Throttling left out must be -1, the value AWS stores back unchanged."
+  }
+}
+
+# The examples' policies use "execute-api:/*". AWS stores that as the API's full ARN, so the module must
+# send the full ARN or every plan shows the policy changing back.
+run "policy_shorthand_is_sent_as_the_full_arn" {
+  command = plan
+
+  override_resource {
+    target          = aws_api_gateway_rest_api.this
+    override_during = plan
+    values = {
+      execution_arn = "arn:aws:execute-api:us-east-1:111111111111:abc123"
+    }
+  }
+
+  assert {
+    condition     = strcontains(aws_api_gateway_rest_api_policy.this[0].policy, "\"arn:aws:execute-api:us-east-1:111111111111:abc123/*\"")
+    error_message = "execute-api:/* must be sent as the API's full ARN."
+  }
+
+  assert {
+    condition     = !strcontains(aws_api_gateway_rest_api_policy.this[0].policy, "\"execute-api:/")
+    error_message = "No execute-api:/ shorthand may be left in the policy that is sent."
+  }
+}

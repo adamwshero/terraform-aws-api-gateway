@@ -82,8 +82,10 @@ resource "aws_api_gateway_method_settings" "this" {
   rest_api_id = aws_api_gateway_rest_api.this.id
   stage_name  = element(split(" ", each.key), 0)
 
-  # Extract method path after the stage name, formatted correctly
-  method_path = join("/", slice(split(" ", each.key), 1, length(split(" ", each.key))))
+  # Extract method path after the stage name, formatted correctly. API Gateway
+  # rejects a leading slash ("'/*/*' is not a valid method path"), so the
+  # "dev /*/*" form shown in the examples is trimmed to "*/*".
+  method_path = trimprefix(join("/", slice(split(" ", each.key), 1, length(split(" ", each.key)))), "/")
 
   dynamic "settings" {
     for_each = length(var.method_settings) > 0 ? [true] : []
@@ -91,8 +93,8 @@ resource "aws_api_gateway_method_settings" "this" {
       metrics_enabled                            = lookup(each.value, "metrics_enabled", false)
       logging_level                              = lookup(each.value, "logging_level", "OFF")
       data_trace_enabled                         = lookup(each.value, "data_trace_enabled", false)
-      throttling_burst_limit                     = lookup(each.value, "throttling_burst_limit", 0)
-      throttling_rate_limit                      = lookup(each.value, "throttling_rate_limit", 0)
+      throttling_burst_limit                     = lookup(each.value, "throttling_burst_limit", -1)
+      throttling_rate_limit                      = lookup(each.value, "throttling_rate_limit", -1)
       caching_enabled                            = lookup(each.value, "caching_enabled", false)
       cache_ttl_in_seconds                       = lookup(each.value, "cache_ttl_in_seconds", 0)
       cache_data_encrypted                       = lookup(each.value, "cache_data_encrypted", false)
@@ -334,7 +336,9 @@ resource "aws_api_gateway_rest_api_policy" "this" {
   count = var.create_rest_api_policy && length(var.stage_names) > 0 ? length(var.stage_names) : 0
 
   rest_api_id = aws_api_gateway_rest_api.this.id
-  policy      = var.rest_api_policy
+  # AWS stores "execute-api:/..." resources as the API's full ARN, so send the
+  # full ARN; otherwise every plan shows the policy changing back.
+  policy = replace(var.rest_api_policy, "\"execute-api:/", "\"${aws_api_gateway_rest_api.this.execution_arn}/")
 }
 
 resource "aws_api_gateway_model" "this" {
