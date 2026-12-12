@@ -226,6 +226,7 @@ Each example folder can be applied as written. See its README for details.
 - [complete](examples/complete): two stages with method settings, a usage plan and API key, a model, a resource policy, WAF, X-Ray, access logging, and optional custom domains and canary.
 - [private](examples/private): a `PRIVATE` API reachable only through an interface VPC endpoint.
 - [terragrunt](examples/terragrunt): the module as a Terragrunt unit, with a `root.hcl` and a labeled `include` block.
+- [releases](examples/releases): named releases, with promotion from dev to prod and rollback (1.6.0+).
 - [terraform](examples/terraform) and [nodomainmode](examples/nodomainmode): earlier examples, kept for reference.
 
 ### Terraform
