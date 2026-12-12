@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: fmt, validate, unit tests (AWS provider ${{ matrix.aws_provider }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Oldest and newest AWS provider versions this module supports.
+        aws_provider: ["5.75.0", "5.100.0"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Format
+        run: terraform fmt -check -recursive
+
+      - name: Pin the AWS provider version
+        run: |
+          cat > ci_override.tf <<EOF
+          terraform {
+            required_providers {
+              aws = { source = "hashicorp/aws", version = "${{ matrix.aws_provider }}" }
+            }
+          }
+          EOF
+
+      - name: Init
+        run: terraform init -backend=false -input=false
+
+      - name: Validate
+        run: terraform validate
+
+      - name: Unit tests (mocked AWS provider, no credentials)
+        run: terraform test
+
+  minimum-terraform:
+    name: validate on the oldest supported Terraform (0.13.1)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 0.13.1
+          terraform_wrapper: false
+
+      - name: Pin the oldest supported AWS provider
+        run: |
+          cat > ci_override.tf <<EOF
+          terraform {
+            required_providers {
+              aws = { source = "hashicorp/aws", version = "5.75.0" }
+            }
+          }
+          EOF
+
+      - name: Init and validate
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
