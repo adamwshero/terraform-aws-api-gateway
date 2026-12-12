@@ -345,7 +345,7 @@ variable "domain_names" {
 }
 
 variable "domain_base_path" {
-  description = "(Optional) Path segment that must be prepended to the path when accessing the API via this mapping. If omitted, the API is exposed at the root of the given domain."
+  description = "(Optional) Path segment that must be prepended to the path when accessing the API via this mapping, for example `v1`. With `/` (the default) or an empty string, the API is exposed at the root of the given domain. Leading and trailing slashes are removed; API Gateway REST APIs do not allow a slash inside a base path."
   type        = string
   default     = "/"
 }

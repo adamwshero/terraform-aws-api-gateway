@@ -11,6 +11,7 @@ BUG:
   * Stage outputs are `null` instead of an error when `stage_names = []`.
   * Method settings keys written as in the examples (`"dev /*/*"`) failed with "'/*/*' is not a valid method path". The leading slash is now removed.
   * Throttling left out of `method_settings` now defaults to `-1` (no method-level throttle) instead of `0`. The `0` was never sent to AWS, which kept the account limits, so every plan showed the throttle changing.
+  * Custom domains with the default `domain_base_path` (`"/"`) failed at the base path mapping: API Gateway rejects a slash in a REST API base path. `"/"` and `""` now map the API at the root of the domain, and leading and trailing slashes are removed (`"/v1"` becomes `"v1"`).
   * Resource policies using `execute-api:/...` (as in the examples) are sent with the API's full ARN, which is how AWS stores them, so plans no longer show the policy changing every time.
 
 CHORE:

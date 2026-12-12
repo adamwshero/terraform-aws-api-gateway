@@ -196,6 +196,13 @@ resource "aws_wafv2_web_acl_association" "this" {
   web_acl_arn  = var.waf_acl
 }
 
+locals {
+  # API Gateway REST APIs reject "/" anywhere in a base path, so "/" (the
+  # default) and "" map the API at the root of the domain, and leading or
+  # trailing slashes are removed ("/v1" becomes "v1").
+  domain_base_path = trim(var.domain_base_path, "/") == "" ? null : trim(var.domain_base_path, "/")
+}
+
 # EXISTING custom domain name
 resource "aws_api_gateway_base_path_mapping" "existing" {
   count = !var.create_api_domain_name && length(coalesce(var.domain_names, [])) > 0 && length(var.stage_names) > 0 ? length(var.stage_names) : 0
@@ -203,7 +210,7 @@ resource "aws_api_gateway_base_path_mapping" "existing" {
   api_id      = aws_api_gateway_rest_api.this.id
   domain_name = var.domain_names[count.index]
   stage_name  = aws_api_gateway_stage.this[count.index].stage_name
-  base_path   = var.domain_base_path
+  base_path   = local.domain_base_path
 }
 
 # REGIONAL ACM custom domain name
@@ -232,7 +239,7 @@ resource "aws_api_gateway_base_path_mapping" "regional_acm" {
   api_id      = aws_api_gateway_rest_api.this.id
   domain_name = aws_api_gateway_domain_name.regional_acm[count.index].id
   stage_name  = aws_api_gateway_stage.this[count.index].stage_name
-  base_path   = var.domain_base_path
+  base_path   = local.domain_base_path
 }
 
 # REGIONAL IAM custom domain name
@@ -266,7 +273,7 @@ resource "aws_api_gateway_base_path_mapping" "regional_iam" {
   api_id      = aws_api_gateway_rest_api.this.id
   domain_name = aws_api_gateway_domain_name.regional_iam[count.index].id
   stage_name  = aws_api_gateway_stage.this[count.index].stage_name
-  base_path   = var.domain_base_path
+  base_path   = local.domain_base_path
 }
 
 # EDGE ACM custom domain name
@@ -297,7 +304,7 @@ resource "aws_api_gateway_base_path_mapping" "edge_acm" {
   api_id      = aws_api_gateway_rest_api.this.id
   domain_name = aws_api_gateway_domain_name.edge_acm[count.index].id
   stage_name  = aws_api_gateway_stage.this[count.index].stage_name
-  base_path   = var.domain_base_path
+  base_path   = local.domain_base_path
 }
 
 # EDGE IAM custom domain name
@@ -331,7 +338,7 @@ resource "aws_api_gateway_base_path_mapping" "edge_iam" {
   api_id      = aws_api_gateway_rest_api.this.id
   domain_name = aws_api_gateway_domain_name.edge_iam[count.index].id
   stage_name  = aws_api_gateway_stage.this[count.index].stage_name
-  base_path   = var.domain_base_path
+  base_path   = local.domain_base_path
 }
 
 resource "aws_api_gateway_rest_api_policy" "this" {

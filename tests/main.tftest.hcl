@@ -231,3 +231,38 @@ run "policy_shorthand_is_sent_as_the_full_arn" {
     error_message = "No execute-api:/ shorthand may be left in the policy that is sent."
   }
 }
+
+# The default domain_base_path is "/", which API Gateway rejects ("doesn't support the slash character (/) in
+# base path mappings"). "/" must map the API at the root of the domain instead.
+run "default_base_path_maps_the_domain_root" {
+  command = plan
+
+  variables {
+    create_api_domain_name = true
+    endpoint_type          = "REGIONAL"
+    certificate_type       = "ACM"
+    domain_names           = ["api.example.com"]
+    domain_certificate_arn = "arn:aws:acm:us-east-1:111111111111:certificate/11111111-1111-1111-1111-111111111111"
+  }
+
+  assert {
+    condition     = aws_api_gateway_base_path_mapping.regional_acm[0].base_path == null
+    error_message = "The default base path \"/\" must map the API at the root of the domain."
+  }
+}
+
+# Slashes around a base path must be removed, since API Gateway rejects any slash in it.
+run "base_path_slashes_are_trimmed" {
+  command = plan
+
+  variables {
+    create_api_domain_name = false
+    domain_names           = ["api.example.com"]
+    domain_base_path       = "/v1/"
+  }
+
+  assert {
+    condition     = aws_api_gateway_base_path_mapping.existing[0].base_path == "v1"
+    error_message = "\"/v1/\" must be sent as \"v1\"."
+  }
+}
