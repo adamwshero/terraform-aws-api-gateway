@@ -16,13 +16,12 @@ BUG:
 
 CHORE:
   * Unit tests (`terraform test` with a mocked AWS provider, no AWS account needed) in `test/`, run with `-test-directory=test`. They are not in the default `tests/` folder because `terraform init` reads that folder when the module is the root module (as under Terragrunt), and Terraform 1.6 to 1.10 cannot parse the test files.
-  * CI: fmt, validate and unit tests on AWS provider 5.75.0 and 5.100.0; `init` and `validate` of the whole repository on Terraform 1.5.7, 1.6.6 and 1.10.5; `validate` on Terraform 0.13.1; `validate` of every example.
-  * New runnable examples: `basic`, `complete` (two stages, method settings, usage plan and API key, model, WAF, X-Ray, optional custom domains and canary) and `private` (PRIVATE API behind a VPC endpoint). Each was applied in an AWS account.
-  * The `terragrunt` example uses the current Terragrunt layout: a `root.hcl` and a labeled `include` block. Terragrunt 1.x warns about the old layout.
+  * CI: fmt, validate and unit tests on AWS provider 5.75.0 and 5.100.0; `init` and `validate` of the whole repository on Terraform 1.5.7, 1.6.6 and 1.10.5; `validate` on Terraform 0.13.1; `validate` of every Terraform example; `terragrunt hcl fmt --check` and `hcl validate` of the Terragrunt examples.
+  * Examples reorganized: `examples/terraform/{basic,complete,private}` (root configurations, each applied in an AWS account) and `examples/terragrunt/{basic,complete,private}` (the same examples as Terragrunt units sharing one `root.hcl`, with labeled `include` blocks; Terragrunt 1.x warns about the old layout). `complete` covers two stages, method settings, usage plan and API key, model, WAF, X-Ray, and optional custom domains and canary.
+  * The earlier `examples/terraform` reference configuration and `examples/nodomainmode` are replaced by `terraform/complete` and `terraform/basic` (the no-custom-domain mode).
   * README: an Examples section, a Tested Versions table, and a note that Terragrunt 1.x runs OpenTofu unless `TG_TF_PATH` (or `--tf-path`) points at Terraform.
   * Removed the commented-out Terragrunt block from `versions.tf`; Terragrunt is not a provider.
   * The stage description takes "Deployed on" from the deployment's `created_date` instead of `timestamp()`.
-  * Earlier examples (`terraform`, `nodomainmode`): version references, the `put_rest_api_mode` typo, removed `cloudwatch_policy_name` (not an input), valid Terraform syntax, and a local module source so CI can validate them.
 
 NOTES:
   * Known issue (also in 1.4.x): the resource policy is created once per stage. Removing a stage destroys one copy, and that deletes the API's policy until the next `apply` puts it back. In between, a `PRIVATE` API refuses requests, and an API whose policy restricts callers (for example an IP allowlist) is open to everyone. Run `apply` twice when removing a stage. A fix needs Terraform 1.7, so it is planned for 2.0.0.

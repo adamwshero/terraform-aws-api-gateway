@@ -98,7 +98,7 @@ jobs:
           terraform validate
 
   examples:
-    name: validate examples (AWS provider ${{ matrix.aws_provider }})
+    name: validate Terraform examples (AWS provider ${{ matrix.aws_provider }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -112,10 +112,9 @@ jobs:
           terraform_version: 1.17.3
           terraform_wrapper: false
 
-      - name: Validate every example with Terraform files
+      - name: Validate every Terraform example
         run: |
-          for dir in examples/*/; do
-            ls "$dir"*.tf >/dev/null 2>&1 || continue
+          for dir in examples/terraform/*/; do
             echo "::group::$dir"
             cat > "${dir}ci_override.tf" <<EOF
           terraform {
@@ -128,3 +127,22 @@ jobs:
             terraform -chdir="$dir" validate
             echo "::endgroup::"
           done
+
+  terragrunt-examples:
+    name: check Terragrunt examples (Terragrunt 1.2.4)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Terragrunt
+        run: |
+          curl -sSfL -o terragrunt https://github.com/gruntwork-io/terragrunt/releases/download/v1.2.4/terragrunt_linux_amd64
+          curl -sSfL -o SHA256SUMS https://github.com/gruntwork-io/terragrunt/releases/download/v1.2.4/SHA256SUMS
+          grep ' terragrunt_linux_amd64$' SHA256SUMS | sed 's/terragrunt_linux_amd64/terragrunt/' | sha256sum -c -
+          chmod +x terragrunt && sudo mv terragrunt /usr/local/bin/terragrunt
+
+      - name: Format and validate
+        working-directory: examples/terragrunt
+        run: |
+          terragrunt hcl fmt --check
+          terragrunt hcl validate

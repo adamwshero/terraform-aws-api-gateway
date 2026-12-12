@@ -118,7 +118,7 @@ resource "aws_wafv2_web_acl" "this" {
 }
 
 module "api_gateway" {
-  source = "../../"
+  source = "../../../"
 
   api_name           = var.name
   description        = "Complete example API."
