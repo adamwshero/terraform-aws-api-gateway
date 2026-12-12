@@ -1,19 +1,19 @@
 ### Terragrunt Basic Example + Lambda (as authorizer)
 ```
 terraform {
-  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.4.1"
+  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.5.0"
 }
 
 inputs = {
   api_name          = "my-app-dev"
   description       = "Development API for the My App service."
   endpoint_type     = "REGIONAL"
-  put_put_rest_api_mode = "merge"   // Toggle to `overwrite` only when renaming a resource path or removing a resource from the openapi definition.
+  put_rest_api_mode = "merge"   // Toggle to `overwrite` only when renaming a resource path or removing a resource from the openapi definition.
 
   // API Definition & Vars
   openapi_definition = templatefile("${get_terragrunt_dir()}/openapi.yaml",
     {
-      endpoint_uri             = "https://my-app.nonprod.company.com}/my_app_path"
+      endpoint_uri             = "https://my-app.nonprod.company.com/my_app_path"
       authorizer_invoke_arn    = "arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/arn:aws:lambda:us-east-1:111111111111:function:my-app-dev/invocation"
       authorizer_execution_arn = "arn:aws:iam::111111111111:role/my-app-dev"
     }
@@ -45,8 +45,7 @@ inputs = {
   enable_waf = false
 
   // Execution Role
-  cloudwatch_role_arn    = "arn:aws:iam::111111111111:role/my-app"
-  cloudwatch_policy_name = "my-app-dev"
+  cloudwatch_role_arn = "arn:aws:iam::111111111111:role/my-app"
 
   // Usage Plans & API Keys
   create_usage_plan = false
@@ -58,14 +57,14 @@ inputs = {
 ### Terragrunt Example + Lambda (as authorizer) + Stage Canary + Method Settings
 ```
 terraform {
-  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.4.1"
+  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.5.0"
 }
 
 inputs = {
   api_name          = "my-app-dev"
   description       = "Development API for the My App service."
   endpoint_type     = "REGIONAL"
-  put_put_rest_api_mode = "merge"   // Toggle to `overwrite` only when renaming a resource path or removing a resource from the openapi definition.
+  put_rest_api_mode = "merge"   // Toggle to `overwrite` only when renaming a resource path or removing a resource from the openapi definition.
 
   // API Definition & Vars
   openapi_definition = templatefile("${get_terragrunt_dir()}/openapi.yaml",
@@ -116,8 +115,7 @@ inputs = {
   enable_waf = false
 
   // Execution Role
-  cloudwatch_role_arn    = "arn:aws:iam::111111111111:role/my-app"
-  cloudwatch_policy_name = "my-app-dev"
+  cloudwatch_role_arn = "arn:aws:iam::111111111111:role/my-app"
 
   // Usage Plans & API Keys
   create_usage_plan = false
@@ -130,14 +128,14 @@ inputs = {
 ### Terragrunt Complete Example + Lambda (as authorizer) + Stage Canary + Method Settings + WAF
 ```
 terraform {
-  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.4.1"
+  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.5.0"
 }
 
 inputs = {
   api_name          = "my-app-dev"
   description       = "Development API for the My App service."
   endpoint_type     = "REGIONAL"
-  put_put_rest_api_mode = "merge"   // Toggle to `overwrite` only when renaming a resource path or removing a resource from the openapi definition.
+  put_rest_api_mode = "merge"   // Toggle to `overwrite` only when renaming a resource path or removing a resource from the openapi definition.
 
   // API Definition & Vars
   openapi_definition = templatefile("${get_terragrunt_dir()}/openapi.yaml",
@@ -189,8 +187,7 @@ inputs = {
   waf_acl    = "arn:aws:wafv2:us-east-1:111111111111:regional/webacl/my-app-nonprod/f111b1a1-1c11-1ea1-a111-cd1fe111b11a"
 
   // Execution Role
-  cloudwatch_role_arn    = "arn:aws:iam::111111111111:role/my-app"
-  cloudwatch_policy_name = "my-app-dev"
+  cloudwatch_role_arn = "arn:aws:iam::111111111111:role/my-app"
 
   // Usage Plans & API Keys
   create_usage_plan = false
@@ -204,14 +201,14 @@ inputs = {
 ### Terragrunt Complete Example + Lambda (as authorizer) + Stage Canary + Method Settings + WAF + API Keys + Usage Plans
 ```
 terraform {
-  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.4.1"
+  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.5.0"
 }
 
 inputs = {
   api_name          = "my-app-dev"
   description       = "Development API for the My App service."
   endpoint_type     = "REGIONAL"
-  put_put_rest_api_mode = "merge"   // Toggle to `overwrite` only when renaming a resource path or removing a resource from the openapi definition.
+  put_rest_api_mode = "merge"   // Toggle to `overwrite` only when renaming a resource path or removing a resource from the openapi definition.
 
   // API Definition & Vars
   openapi_definition = templatefile("${get_terragrunt_dir()}/openapi.yaml",
@@ -263,8 +260,7 @@ inputs = {
   waf_acl    = "arn:aws:wafv2:us-east-1:111111111111:regional/webacl/my-app-nonprod/f111b1a1-1c11-1ea1-a111-cd1fe111b11a"
 
   // Execution Role
-  cloudwatch_role_arn    = "arn:aws:iam::111111111111:role/my-app"
-  cloudwatch_policy_name = "my-app-dev"
+  cloudwatch_role_arn = "arn:aws:iam::111111111111:role/my-app"
 
   // Usage Plans & API Keys
   create_usage_plan = true

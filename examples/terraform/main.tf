@@ -4,12 +4,12 @@ variable "env" {}
 
 
 module "rest-api" {
-  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.4.1"
+  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.5.0"
 
   api_name      = "my-app-dev"
   description   = "Development API for the My App service."
   endpoint_type = "REGIONAL"
-  # put_put_rest_api_mode = "merge" // Toggle to `overwrite` only when renaming a resource path or removing a resource from the openapi definition.
+  # put_rest_api_mode = "merge" // Toggle to `overwrite` only when renaming a resource path or removing a resource from the openapi definition.
 
   // API Custom Domain
   create_api_domain_name = true
@@ -74,7 +74,6 @@ module "rest-api" {
 
   // Execution Role
   cloudwatch_role_arn = "arn:aws:iam::111111111111:role/my-app"
-  # cloudwatch_policy_name = "my-app-dev"
 
   // Usage Plans & API Keys
   create_usage_plan = true

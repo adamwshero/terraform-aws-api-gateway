@@ -1,3 +1,29 @@
+## 1.5.0 (Unreleased)
+
+FEATURE:
+  * Supports AWS provider `>= 5.75.0, < 6.0.0`. Provider 5.75.0 made `canary_settings.deployment_id` required on `aws_api_gateway_stage`, which is why 1.4.x pinned the provider below it. Ported from [#20](https://github.com/adamwshero/terraform-aws-api-gateway/pull/20) by davkar3n.
+  * New `redeploy_on_every_apply` input (default `true`, the 1.4.x behaviour). Set it to `false` to redeploy only when `openapi_definition`, `put_rest_api_mode`, `rest_api_policy`, `models` or the new `redeployment_triggers` input change, so a plan with no changes is clean. The default becomes `false` in 2.0.0.
+
+BUG:
+  * Deployments wait for the resource policy, so a `PRIVATE` API no longer fails its first apply with "Private REST API doesn't have a resource policy attached to it" (#16).
+  * Method settings wait for their stage instead of racing it on the first apply.
+  * `create_usage_plan = true` with `enable_api_key = false` no longer fails with "Invalid index".
+  * Stage outputs are `null` instead of an error when `stage_names = []`.
+
+CHORE:
+  * Unit tests (`terraform test` with a mocked AWS provider, no AWS account needed) and a CI workflow.
+  * The stage description takes "Deployed on" from the deployment's `created_date` instead of `timestamp()`.
+  * Examples: version references, the `put_rest_api_mode` typo, removed `cloudwatch_policy_name` (not an input), and valid Terraform syntax in the Terraform examples.
+
+NOTES:
+  * Canary: the canary uses the same deployment as the stage. Requests in the canary share see `stage_variable_overrides`, so integrations that read stage variables can send that share to a different backend. It does not test a new API definition.
+  * Version 1.4.1 on the Terraform Registry points at a commit that fails `terraform init` (`senitive` typo in outputs.tf). Use 1.4.2 or later. The git tag `1.4.1` points at the fixed commit.
+
+## 1.4.2 (February 6, 2026)
+
+BUG:
+  * Added a no custom domain mode: set `domain_names = null` or `[]` to use the default AWS endpoint (#17, #18).
+
 ## 1.4.1 (Oct 8, 2025)
 
 BUG:
@@ -45,7 +71,7 @@ BUG:
 CHORE:
   * Added sample architecture diagram for distributed model
 
-## 1.3.0 (November 20, 2022)
+## 1.0.7 (November 20, 2022)
 
 BUG:
   * Fixed issue where canary couldn't be destroyed after being created.

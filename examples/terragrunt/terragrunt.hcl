@@ -33,14 +33,14 @@ dependency "execution_policy" {
 }
 
 terraform {
-  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.4.1"
+  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.5.0"
 }
 
 inputs = {
-  api_name              = "my-app-dev"
-  description           = "Development API for the My App service."
-  endpoint_type         = "REGIONAL"
-  put_put_rest_api_mode = "merge"   // Toggle to `overwrite` only when renaming a resource path or removing a resource from the openapi definition.
+  api_name          = "my-app-dev"
+  description       = "Development API for the My App service."
+  endpoint_type     = "REGIONAL"
+  put_rest_api_mode = "merge"   // Toggle to `overwrite` only when renaming a resource path or removing a resource from the openapi definition.
 
   // API Custom Domain
   create_api_domain_name = true
@@ -103,8 +103,7 @@ inputs = {
   waf_acl    = "arn:aws:wafv2:us-east-1:111111111111:regional/webacl/my-app-nonprod/f111b1a1-1c11-1ea1-a111-cd1fe111b11a"
 
   // Execution Role
-  cloudwatch_role_arn    = "arn:aws:iam::111111111111:role/my-app"
-  cloudwatch_policy_name = "my-app-dev"
+  cloudwatch_role_arn = "arn:aws:iam::111111111111:role/my-app"
 
   // Usage Plans & API Keys
   create_usage_plan = true
