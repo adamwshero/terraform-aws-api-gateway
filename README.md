@@ -28,6 +28,7 @@ Build RESTful APIs optimized for serverless workloads and HTTP backends using HT
 - Supports creation of many API Keys
 - Supports creation of many stages
 - Supports stage canaries (a share of requests with overridden stage variables, see Special Notes).
+- Supports keeping named releases, so a stage can roll back to or be promoted to an earlier deployment (`releases`, 1.6.0+)
 - Supports creation of domain name and its mapping
 - Supports assigning many API Keys to many usage plans
 - Supports assigning many usage plans to many stages
@@ -170,6 +171,32 @@ module "api_gateway" {
   # ... other configuration
 }
 ```
+
+## Releases: Rollback and Promotion (1.6.0+)
+
+By default each stage gets a new deployment on every apply (or, with `redeploy_on_every_apply = false`, whenever the API changes) and the previous deployment is deleted, so there is nothing to roll back to. With `releases`, each name you list becomes a deployment that is kept until you remove the name:
+
+```hcl
+  releases = ["2026-12-01", "2026-12-12"]
+  stage_releases = {
+    dev  = "2026-12-12"
+    prod = "2026-12-01"
+  }
+```
+
+- To release, change the API and add a new name in the same apply. A release is a snapshot of the API taken when its name is added, so changing `openapi_definition` without adding a name changes nothing that the stages serve.
+- To promote, point the next stage at the release the previous stage tested (`prod = "2026-12-12"`). Nothing is redeployed.
+- To roll back, point a stage at an older release. Nothing is redeployed.
+- To retire a release, remove its name. Stages that served it can be moved to another release in the same apply.
+- For a canary of a new release, set `enable_canary = true` and `canary_release`: that share of each stage's requests (`percent_traffic`) goes to the named release.
+- Every stage must be listed in `stage_releases`. A missing stage, or a name that is not in `releases`, fails the plan with "Invalid index".
+- `redeploy_on_every_apply` and `redeployment_triggers` are ignored while `releases` is set. Setting `releases = []` goes back to one deployment per stage.
+
+What a release does and does not capture:
+
+- It captures the API definition and the resource policy as they are when it is created. Rolling back also rolls back the policy, and a policy change (for example blocking a caller) only takes effect for stages that serve a release created after the change.
+- It does not capture stage settings (stage variables, cache, logging, method settings, throttling), WAF, API keys or usage plans. Those stay as they are when a stage moves between releases.
+- Releases live in AWS, not in your code. If the Terraform state is lost or the REST API is recreated, every listed release is rebuilt from the current `openapi_definition`.
 
 ## Upcoming/Recent Improvements
 
@@ -349,6 +376,7 @@ No modules.
 | [aws_api_gateway_base_path_mapping.existing](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_base_path_mapping) | resource |
 | [aws_api_gateway_base_path_mapping.regional_acm](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_base_path_mapping) | resource |
 | [aws_api_gateway_base_path_mapping.regional_iam](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_base_path_mapping) | resource |
+| [aws_api_gateway_deployment.release](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_deployment) | resource |
 | [aws_api_gateway_deployment.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_deployment) | resource |
 | [aws_api_gateway_domain_name.edge_acm](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_domain_name) | resource |
 | [aws_api_gateway_domain_name.edge_iam](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_domain_name) | resource |
@@ -379,6 +407,7 @@ No modules.
 | <a name="input_cache_data_encrypted"></a> [cache\_data\_encrypted](#input\_cache\_data\_encrypted) | (Optional) Whether the cached responses are encrypted. | `bool` | `false` | no |
 | <a name="input_cache_ttl_in_seconds"></a> [cache\_ttl\_in\_seconds](#input\_cache\_ttl\_in\_seconds) | (Optional) Time to live (TTL), in seconds, for cached responses. The higher the TTL, the longer the response will be cached. | `number` | `300` | no |
 | <a name="input_caching_enabled"></a> [caching\_enabled](#input\_caching\_enabled) | (Optional) Whether responses should be cached and returned for requests. A cache cluster must be enabled on the stage for responses to be cached. | `bool` | `true` | no |
+| <a name="input_canary_release"></a> [canary\_release](#input\_canary\_release) | (Optional) With `releases` and `enable_canary` set, the release that the canary share of requests (`percent_traffic`) is sent to. Without it the canary uses the same deployment as the stage. | `string` | `null` | no |
 | <a name="input_certificate_type"></a> [certificate\_type](#input\_certificate\_type) | This resource currently only supports managing a single value. Valid values: `ACM` or `IAM`. If unspecified, defaults to `acm`. `IAM` (uploading the certificate body and key) only works with `EDGE` endpoints; AWS rejects it for `REGIONAL` ("Uploading certificates is not supported for REGIONAL"), so use `ACM` there. | `string` | `"ACM"` | no |
 | <a name="input_client_certificate_id"></a> [client\_certificate\_id](#input\_client\_certificate\_id) | (Optional) Identifier of a client certificate for the stage. | `string` | `null` | no |
 | <a name="input_client_name"></a> [client\_name](#input\_client\_name) | client name to use this api. | `string` | `null` | no |
@@ -417,10 +446,12 @@ No modules.
 | <a name="input_rate_limit"></a> [rate\_limit](#input\_rate\_limit) | (Optional) - The API request steady-state rate limit. | `number` | `10` | no |
 | <a name="input_redeploy_on_every_apply"></a> [redeploy\_on\_every\_apply](#input\_redeploy\_on\_every\_apply) | (Optional) Create a new deployment on every apply, as in 1.4.x. Set to `false` to create one only when `openapi_definition`, `put_rest_api_mode`, `rest_api_policy`, `models` or `redeployment_triggers` change, so a plan with no changes is clean. The default will become `false` in 2.0.0. | `bool` | `true` | no |
 | <a name="input_redeployment_triggers"></a> [redeployment\_triggers](#input\_redeployment\_triggers) | (Optional) Extra values that force a new deployment when they change, for API changes made outside this module. Only used when `redeploy_on_every_apply` is `false`. | `map(string)` | `{}` | no |
+| <a name="input_releases"></a> [releases](#input\_releases) | (Optional) Names of releases to keep, for example `["2026-12-01", "2026-12-12"]`. Each name creates one deployment: a snapshot of the API taken when the name is added, kept until the name is removed. When set, every stage must be listed in `stage_releases`, nothing is deployed until a new name is added, and `redeploy_on_every_apply` and `redeployment_triggers` are ignored. | `list(string)` | `[]` | no |
 | <a name="input_require_authorization_for_cache_control"></a> [require\_authorization\_for\_cache\_control](#input\_require\_authorization\_for\_cache\_control) | (Optional) Whether authorization is required for a cache invalidation request. | `bool` | `true` | no |
 | <a name="input_rest_api_policy"></a> [rest\_api\_policy](#input\_rest\_api\_policy) | (Required) JSON formatted policy document that controls access to the API Gateway. For more information about building AWS IAM policy documents with Terraform, see the AWS IAM Policy Document Guide | `string` | `""` | no |
 | <a name="input_stage_description"></a> [stage\_description](#input\_stage\_description) | (Optional) Description of the stage. | `string` | `null` | no |
 | <a name="input_stage_names"></a> [stage\_names](#input\_stage\_names) | (Required) Name of the stage(s). | `list(string)` | `null` | no |
+| <a name="input_stage_releases"></a> [stage\_releases](#input\_stage\_releases) | (Optional) The release each stage serves when `releases` is set, for example `{ dev = "2026-12-12", prod = "2026-12-01" }`. Point a stage at an older release to roll back, or at the release another stage tested to promote it. | `map(string)` | `{}` | no |
 | <a name="input_stage_variable_overrides"></a> [stage\_variable\_overrides](#input\_stage\_variable\_overrides) | (Optional) Map of overridden stage variables (including new variables) for the canary deployment. | `any` | `{}` | no |
 | <a name="input_stage_variables"></a> [stage\_variables](#input\_stage\_variables) | (Optional) Map that defines the stage variables. | `any` | `{}` | no |
 | <a name="input_tags"></a> [tags](#input\_tags) | A map of tags to assign to resources. | `map(string)` | `{}` | no |
