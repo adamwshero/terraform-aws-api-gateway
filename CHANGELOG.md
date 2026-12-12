@@ -21,6 +21,9 @@ CHORE:
   * The earlier `examples/terraform` reference configuration and `examples/nodomainmode` are replaced by `terraform/complete` and `terraform/basic` (the no-custom-domain mode).
   * README: an Examples section, a Tested Versions table, and a note that Terragrunt 1.x runs OpenTofu unless `TG_TF_PATH` (or `--tf-path`) points at Terraform.
   * Removed the commented-out Terragrunt block from `versions.tf`; Terragrunt is not a provider.
+  * CI runs tflint with every Terraform rule (`.tflint.hcl`). The 17 unused input variables are reported without failing until they are removed in 2.0.0.
+  * Pull request template with a checklist (changelog, README, tests, examples, upgrade impact).
+  * The `models` input has a description, and the usage plan name and description no longer use deprecated interpolation (same values; unit tests cover them).
   * The stage description takes "Deployed on" from the deployment's `created_date` instead of `timestamp()`.
 
 NOTES:

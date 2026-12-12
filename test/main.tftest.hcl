@@ -269,3 +269,48 @@ run "base_path_slashes_are_trimmed" {
     error_message = "\"/v1/\" must be sent as \"v1\"."
   }
 }
+
+# Usage plan names are used as given; client_name appends " for <client>." to the description.
+run "usage_plan_name_and_client_description" {
+  command = plan
+
+  variables {
+    create_usage_plan = true
+    enable_api_key    = true
+    client_name       = "acme"
+    api_keys          = [{ name = "partner", key_type = "API_KEY", usage_plan = "basic" }]
+    usage_plans = [{
+      name        = "basic", description = "Basic plan", burst_limit = 5, rate_limit = 10,
+      quota_limit = 1000, quota_offset = 0, quota_period = "WEEK", stages = ["dev"]
+    }]
+  }
+
+  assert {
+    condition     = aws_api_gateway_usage_plan.this["basic"].name == "basic"
+    error_message = "The usage plan name must be used as given."
+  }
+
+  assert {
+    condition     = aws_api_gateway_usage_plan.this["basic"].description == "Basic plan for acme."
+    error_message = "client_name must be appended to the usage plan description."
+  }
+}
+
+run "usage_plan_description_without_client_name" {
+  command = plan
+
+  variables {
+    create_usage_plan = true
+    enable_api_key    = true
+    api_keys          = [{ name = "partner", key_type = "API_KEY", usage_plan = "basic" }]
+    usage_plans = [{
+      name        = "basic", description = "Basic plan", burst_limit = 5, rate_limit = 10,
+      quota_limit = 1000, quota_offset = 0, quota_period = "WEEK", stages = ["dev"]
+    }]
+  }
+
+  assert {
+    condition     = aws_api_gateway_usage_plan.this["basic"].description == "Basic plan"
+    error_message = "Without client_name the description must be used as given."
+  }
+}

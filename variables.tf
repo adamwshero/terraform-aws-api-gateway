@@ -129,7 +129,7 @@ variable "access_log_format" {
 }
 
 variable "models" {
-  description = ""
+  description = "(Optional) Models to create, keyed by model name. Each value takes `content_type` (for example `application/json`), `schema` (a JSON schema string) and an optional `description`."
   type        = any
   default     = {}
 }
