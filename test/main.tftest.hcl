@@ -314,3 +314,34 @@ run "usage_plan_description_without_client_name" {
     error_message = "Without client_name the description must be used as given."
   }
 }
+
+# Several API keys can share one usage plan: each key names its plan in `usage_plan`.
+run "several_api_keys_share_one_usage_plan" {
+  command = apply
+
+  variables {
+    create_usage_plan = true
+    enable_api_key    = true
+    api_keys = [
+      { name = "partner-a", key_type = "API_KEY", usage_plan = "partners" },
+      { name = "partner-b", key_type = "API_KEY", usage_plan = "partners" },
+      { name = "partner-c", key_type = "API_KEY", usage_plan = "partners" },
+    ]
+    usage_plans = [{
+      name        = "partners", description = "Shared partner plan", burst_limit = 5, rate_limit = 10,
+      quota_limit = 1000, quota_offset = 0, quota_period = "WEEK", stages = ["dev"]
+    }]
+  }
+
+  assert {
+    condition     = length(aws_api_gateway_usage_plan.this) == 1 && length(aws_api_gateway_api_key.this) == 3
+    error_message = "Three keys and one usage plan must be created."
+  }
+
+  assert {
+    condition = alltrue([
+      for k in aws_api_gateway_usage_plan_key.this : k.usage_plan_id == aws_api_gateway_usage_plan.this["partners"].id
+    ]) && length(aws_api_gateway_usage_plan_key.this) == 3
+    error_message = "Each of the three keys must be attached to the shared usage plan."
+  }
+}

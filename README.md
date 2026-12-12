@@ -175,7 +175,8 @@ module "api_gateway" {
 
 - <s>Want `aws_api_gateway_method_settings` to allow us to apply different method settings by stage and by method instead of choosing between the full override `*/*` or only a single method to manage (e.g. `{resource_path}/{http_method}`). Currently whatever the path is dictates all method settings for the stages that have been deployed. Method settings would be represented as a `map` just as we already do with api keys and usage plans.</s>
   - Fixed in 1.3.0 release
-- Want a usage_plan to accept many API keys as a `list(string)`. Currenly a usage plan has a 1:1 relationship with API keys. This should be expanded so that many API keys can be associated with a single usage plan in the event multiple external consumers have similar API needs. This will reduce the number of usage plans needed.
+- <s>Want a usage_plan to accept many API keys as a `list(string)`. Currenly a usage plan has a 1:1 relationship with API keys. This should be expanded so that many API keys can be associated with a single usage plan in the event multiple external consumers have similar API needs. This will reduce the number of usage plans needed.</s>
+  - Supported: give several `api_keys` entries the same `usage_plan` (checked in 1.5.0 with a unit test and in AWS).
 - <s>Want the ability to create/enable VPC Link in this module since we're already consuming the Network Load Balancer (NLB) outputs when we are using the `regional` or `edge` deployment type</s>.
   - [Works well with our VPC Link module](https://registry.terraform.io/modules/adamwshero/api-gateway-vpc-link/aws/latest)
 
@@ -232,7 +233,7 @@ include "root" {
 }
 
 terraform {
-  source = "tfr:///adamwshero/api-gateway/aws?version=1.5.0"
+  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.5.0"
 }
 
 inputs = {
@@ -244,7 +245,7 @@ inputs = {
 }
 ```
 
-Terragrunt 1.x runs OpenTofu (`tofu`) by default. To run Terraform, set `TG_TF_PATH=terraform` or pass `--tf-path terraform`. Older layouts with an `include` block without a label and a root `terragrunt.hcl` still work, but Terragrunt warns about both.
+Where no SSH key is set up for GitHub (for example on some CI runners), use `git::https://github.com/adamwshero/terraform-aws-api-gateway.git//.?ref=1.5.0` instead. Terragrunt 1.x runs OpenTofu (`tofu`) by default. To run Terraform, set `TG_TF_PATH=terraform` or pass `--tf-path terraform`. Older layouts with an `include` block without a label and a root `terragrunt.hcl` still work, but Terragrunt warns about both.
 
 ## Tested Versions
 

@@ -10,6 +10,8 @@ The same examples as [../terraform](../terraform), as Terragrunt units. They sha
 
 Replace the placeholder ARNs (`111111111111`) with your own, or wire them from other units with `dependency` blocks.
 
+The units fetch the module with `git::git@github.com:...?ref=<version>` (SSH). Where no SSH key is set up for GitHub (for example on some CI runners), use `git::https://github.com/adamwshero/terraform-aws-api-gateway.git//.?ref=<version>` instead.
+
 Terragrunt 1.x runs OpenTofu (`tofu`) by default. To run Terraform, set `TG_TF_PATH`:
 
 ```sh
