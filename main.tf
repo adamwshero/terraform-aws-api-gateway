@@ -42,6 +42,12 @@ resource "aws_api_gateway_deployment" "this" {
   lifecycle {
     create_before_destroy = true
   }
+
+  # A PRIVATE REST API cannot be deployed before its resource policy exists
+  # ("Private REST API doesn't have a resource policy attached to it", #16).
+  depends_on = [
+    aws_api_gateway_rest_api_policy.this
+  ]
 }
 
 resource "aws_api_gateway_stage" "this" {
@@ -105,6 +111,11 @@ resource "aws_api_gateway_method_settings" "this" {
       unauthorized_cache_control_header_strategy = lookup(each.value, "unauthorized_cache_control_header_strategy", "FAIL_WITH_403")
     }
   }
+
+  # Method settings can only be written to a stage that already exists.
+  depends_on = [
+    aws_api_gateway_stage.this
+  ]
 }
 
 
@@ -168,7 +179,7 @@ resource "aws_api_gateway_usage_plan_key" "this" {
       key_type   = key.key_type
       usage_plan = key.usage_plan
     }
-    if var.create_usage_plan == true && length(var.stage_names) > 0
+    if var.create_usage_plan == true && var.enable_api_key == true && length(var.stage_names) > 0
   }
 
   key_id        = aws_api_gateway_api_key.this[each.key].id
