@@ -29,6 +29,7 @@ repos:
       name: terraform-docs
       language: docker_image
       entry: quay.io/terraform-docs/terraform-docs:0.25.1  # keep in step with the version in .github/workflows/ci.yml
-      args: ["markdown", "--output-file", "./README.md", "."]          # e.g. ["--output-file", "README.md", "./mymodule/path"]
+      # --lockfile=false: the Providers table shows the module's constraint, not the version in a local .terraform.lock.hcl
+      args: ["markdown", "--lockfile=false", "--output-file", "./README.md", "."]
       pass_filenames: false
 

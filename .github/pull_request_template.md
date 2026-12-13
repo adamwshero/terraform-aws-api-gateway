@@ -5,7 +5,7 @@
 ## Checklist
 
 - [ ] `CHANGELOG.md` has an entry under the next version.
-- [ ] If inputs or outputs changed, the README is regenerated (`pre-commit run -a`, or `terraform-docs markdown --output-file README.md .`).
+- [ ] If inputs or outputs changed, the README is regenerated (`pre-commit run -a`, or `terraform-docs markdown --lockfile=false --output-file README.md .`).
 - [ ] New or changed variables have a `type` and a `description` (`tflint` passes).
 - [ ] New behaviour has a unit test in `test/` (`terraform init -test-directory=test && terraform test -test-directory=test`).
 - [ ] Examples in `examples/terraform` and `examples/terragrunt` still match the module.

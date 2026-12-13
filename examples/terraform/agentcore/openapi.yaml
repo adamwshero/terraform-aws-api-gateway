@@ -1,0 +1,88 @@
+openapi: 3.0.1
+info:
+  title: agentcore-example
+  version: "1.0"
+  description: Orders API offered to AI agents as MCP tools through an AgentCore gateway.
+# Every method uses IAM authorization: the AgentCore gateway signs its requests with its role.
+components:
+  securitySchemes:
+    sigv4:
+      type: apiKey
+      name: Authorization
+      in: header
+      x-amazon-apigateway-authtype: awsSigv4
+paths:
+  /orders:
+    get:
+      # The operationId becomes the tool name. Tool descriptions come from tool_overrides (see main.tf).
+      operationId: listOrders
+      summary: List the most recent orders.
+      security:
+        - sigv4: []
+      responses:
+        "200":
+          description: OK
+      x-amazon-apigateway-integration:
+        type: mock
+        passthroughBehavior: when_no_match
+        requestTemplates:
+          application/json: '{"statusCode": 200}'
+        responses:
+          default:
+            statusCode: "200"
+            responseTemplates:
+              application/json: '{"orders": [{"orderId": "1001", "total": 42.5}, {"orderId": "1002", "total": 18.0}]}'
+    post:
+      operationId: createOrder
+      summary: Create an order.
+      security:
+        - sigv4: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                item:
+                  type: string
+                quantity:
+                  type: integer
+      responses:
+        "201":
+          description: Created
+      x-amazon-apigateway-integration:
+        type: mock
+        passthroughBehavior: when_no_match
+        requestTemplates:
+          application/json: '{"statusCode": 201}'
+        responses:
+          default:
+            statusCode: "201"
+            responseTemplates:
+              application/json: '{"orderId": "1003", "status": "created"}'
+  /orders/{orderId}:
+    get:
+      operationId: getOrder
+      summary: Get one order by its id.
+      security:
+        - sigv4: []
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+      x-amazon-apigateway-integration:
+        type: mock
+        passthroughBehavior: when_no_match
+        requestTemplates:
+          application/json: '{"statusCode": 200}'
+        responses:
+          default:
+            statusCode: "200"
+            responseTemplates:
+              application/json: '{"orderId": "$input.params(''orderId'')", "total": 42.5}'

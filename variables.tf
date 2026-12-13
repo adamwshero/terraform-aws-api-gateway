@@ -1,16 +1,23 @@
 variable "tags" {
-  description = "A map of tags to assign to resources."
+  description = "A map of tags to assign to every resource that takes tags. Tags set on a stage, domain name, usage plan or API key are merged on top."
   type        = map(string)
   default     = {}
 }
+
+variable "region" {
+  description = "(Optional) Region to manage every resource in. Defaults to the region of the AWS provider configuration."
+  type        = string
+  default     = null
+}
+
 #####################
 # REST API Variables
 #####################
 variable "api_name" {
   description = "(Required) Name of the REST API. If importing an OpenAPI specification via the `body` argument, this corresponds to the `info.title` field. If the argument value is different than the OpenAPI value, the argument value will override the OpenAPI value."
   type        = string
-  default     = null
 }
+
 variable "description" {
   description = "(Optional) Description of the REST API. If importing an OpenAPI specification via the `body` argument, this corresponds to the `info.description` field. If the argument value is provided and is different than the OpenAPI value, the argument value will override the OpenAPI value."
   type        = string
@@ -23,445 +30,435 @@ variable "openapi_definition" {
 }
 
 variable "put_rest_api_mode" {
-  description = "(Optional) Mode of the PutRestApi operation when importing an OpenAPI specification via the body argument (create or update operation). Valid values are merge and overwrite. If unspecificed, defaults to overwrite (for backwards compatibility). This corresponds to the x-amazon-apigateway-put-integration-method extension. If the argument value is provided and is different than the OpenAPI value, the argument value will override the OpenAPI value."
+  description = "(Optional) Mode of the PutRestApi operation when importing an OpenAPI specification via the body argument (create or update operation). Valid values are `merge` and `overwrite`. If the argument value is provided and is different than the OpenAPI value, the argument value will override the OpenAPI value."
   type        = string
   default     = "overwrite"
+
+  validation {
+    condition     = contains(["merge", "overwrite"], var.put_rest_api_mode)
+    error_message = "put_rest_api_mode must be \"merge\" or \"overwrite\"."
+  }
 }
 
 variable "endpoint_type" {
-  description = "(Required) List of endpoint types. This resource currently only supports managing a single value. Valid values: `EDGE`, `REGIONAL` or `PRIVATE`. If unspecified, defaults to `EDGE`. Must be declared as `REGIONAL` in non-Commercial partitions. If set to `PRIVATE` recommend to set put_rest_api_mode = merge to not cause the endpoints and associated Route53 records to be deleted. Refer to the documentation for more information on the difference between edge-optimized and regional APIs."
+  description = "(Optional) Endpoint type of the REST API: `EDGE`, `REGIONAL` or `PRIVATE`. Must be `REGIONAL` in non-Commercial partitions. For `PRIVATE`, consider `put_rest_api_mode = \"merge\"` so the endpoints and their Route 53 records are not deleted."
   type        = string
   default     = "EDGE"
+
+  validation {
+    condition     = contains(["EDGE", "REGIONAL", "PRIVATE"], var.endpoint_type)
+    error_message = "endpoint_type must be EDGE, REGIONAL or PRIVATE."
+  }
+}
+
+variable "vpc_endpoint_ids" {
+  description = "(Optional) VPC endpoint IDs that may call a `PRIVATE` API by its own DNS name (also needs a resource policy that allows them)."
+  type        = list(string)
+  default     = null
+}
+
+variable "ip_address_type" {
+  description = "(Optional) IP address types that can call the API: `ipv4` or `dualstack` (IPv4 and IPv6). AWS defaults to `ipv4`."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.ip_address_type == null || contains(["ipv4", "dualstack"], coalesce(var.ip_address_type, "ipv4"))
+    error_message = "ip_address_type must be \"ipv4\" or \"dualstack\"."
+  }
+}
+
+variable "security_policy" {
+  description = "(Optional) TLS security policy of the API's default endpoint, for example `TLS_1_2` or one of the enhanced policies such as `SecurityPolicy_TLS13_1_3_2025_09`. Enhanced policies also need `endpoint_access_mode`."
+  type        = string
+  default     = null
+}
+
+variable "endpoint_access_mode" {
+  description = "(Optional) Endpoint access mode for an enhanced `security_policy`: `BASIC` or `STRICT`."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.endpoint_access_mode == null || contains(["BASIC", "STRICT"], coalesce(var.endpoint_access_mode, "BASIC"))
+    error_message = "endpoint_access_mode must be \"BASIC\" or \"STRICT\"."
+  }
+}
+
+variable "api_key_source" {
+  description = "(Optional) Where API keys are read from: `HEADER` (the `x-api-key` header, the AWS default) or `AUTHORIZER` (a Lambda authorizer's `usageIdentifierKey`)."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.api_key_source == null || contains(["HEADER", "AUTHORIZER"], coalesce(var.api_key_source, "HEADER"))
+    error_message = "api_key_source must be \"HEADER\" or \"AUTHORIZER\"."
+  }
+}
+
+variable "binary_media_types" {
+  description = "(Optional) Binary media types the API supports, for example `[\"image/png\", \"application/octet-stream\"]`. Overrides `x-amazon-apigateway-binary-media-types` in the OpenAPI definition."
+  type        = list(string)
+  default     = null
+}
+
+variable "minimum_compression_size" {
+  description = "(Optional) Minimum response size in bytes (0 to 10485760) to compress responses. `-1` turns off compression that was turned on before."
+  type        = number
+  default     = null
+}
+
+variable "disable_execute_api_endpoint" {
+  description = "(Optional) Turn off the default `execute-api` endpoint so the API can only be called through a custom domain. Must stay off for an AgentCore `mcp_target`."
+  type        = bool
+  default     = null
+}
+
+variable "fail_on_warnings" {
+  description = "(Optional) Fail the import of the OpenAPI definition when it has warnings."
+  type        = bool
+  default     = null
+}
+
+variable "parameters" {
+  description = "(Optional) Import parameters for the OpenAPI definition, for example `{ ignore = \"documentation\" }` or `{ basepath = \"prepend\" }`."
+  type        = map(string)
+  default     = null
+}
+
+variable "models" {
+  description = "(Optional) Models to create, keyed by model name. Each value takes `content_type` (for example `application/json`), `schema` (a JSON schema string) and an optional `description`."
+  type = map(object({
+    content_type = string
+    schema       = string
+    description  = optional(string)
+  }))
+  default = {}
+}
+
+##############################
+# REST API Resource Policy
+##############################
+variable "rest_api_policy" {
+  description = "(Optional) JSON resource policy for the API. `execute-api:/...` in a `Resource` is sent as the API's full ARN. A `PRIVATE` API needs one. The module creates one policy per API."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.rest_api_policy == null || trimspace(coalesce(var.rest_api_policy, "-")) != ""
+    error_message = "Use null, not an empty string, for an API without a resource policy."
+  }
 }
 
 ##################################
 # API Gateway Deployment Settings
 ##################################
 variable "redeploy_on_every_apply" {
-  description = "(Optional) Create a new deployment on every apply, as in 1.4.x. Set to `false` to create one only when `openapi_definition`, `put_rest_api_mode`, `rest_api_policy`, `models` or `redeployment_triggers` change, so a plan with no changes is clean. The default will become `false` in 2.0.0."
+  description = "(Optional) Create a new deployment on every apply, as 1.4.x did. By default a deployment is created only when `openapi_definition`, `put_rest_api_mode`, `rest_api_policy`, `models`, `binary_media_types`, `minimum_compression_size`, `api_key_source` or `redeployment_triggers` change, so a plan with no changes is clean."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "redeployment_triggers" {
-  description = "(Optional) Extra values that force a new deployment when they change, for API changes made outside this module. Only used when `redeploy_on_every_apply` is `false`."
+  description = "(Optional) Extra values that force a new deployment when they change, for API changes made outside this module. Not used when `redeploy_on_every_apply` is `true`."
   type        = map(string)
   default     = {}
 }
 
 variable "releases" {
-  description = "(Optional) Names of releases to keep, for example `[\"2026-12-01\", \"2026-12-12\"]`. Each name creates one deployment: a snapshot of the API taken when the name is added, kept until the name is removed. When set, every stage must be listed in `stage_releases`, nothing is deployed until a new name is added, and `redeploy_on_every_apply` and `redeployment_triggers` are ignored."
+  description = "(Optional) Names of releases to keep, for example `[\"2026-12-01\", \"2026-12-12\"]`. Each name creates one deployment: a snapshot of the API taken when the name is added, kept until the name is removed. When set, every stage must name its `release`, nothing is deployed until a new name is added, and `redeploy_on_every_apply` and `redeployment_triggers` are ignored."
   type        = list(string)
   default     = []
-}
-
-variable "stage_releases" {
-  description = "(Optional) The release each stage serves when `releases` is set, for example `{ dev = \"2026-12-12\", prod = \"2026-12-01\" }`. Point a stage at an older release to roll back, or at the release another stage tested to promote it."
-  type        = map(string)
-  default     = {}
-}
-
-variable "canary_release" {
-  description = "(Optional) With `releases` and `enable_canary` set, the release that the canary share of requests (`percent_traffic`) is sent to. Without it the canary uses the same deployment as the stage."
-  type        = string
-  default     = null
 }
 
 #############################
 # API Gateway Stage Settings
 #############################
-variable "stage_names" {
-  description = "(Required) Name of the stage(s)."
-  type        = list(string)
-  default     = null
-}
-
-variable "stage_description" {
-  description = "(Optional) Description of the stage."
-  type        = string
-  default     = null
-}
-
-variable "documentation_version" {
-  description = "(Optional) Version of the associated API documentation."
-  type        = string
-  default     = null
-}
-
-variable "cache_cluster_enabled" {
-  description = "(Optional) Whether a cache cluster is enabled for the stage."
-  type        = bool
-  default     = true
-}
-
-variable "cache_cluster_size" {
-  description = "(Optional) Size of the cache cluster for the stage, if enabled. Allowed values include `0.5`, `1.6`, `6.1`, `13.5`, `28.4`, `58.2`, `118` and `237`."
-  type        = number
-  default     = 0.5
-}
-
-variable "percent_traffic" {
-  description = "(Optional) Percent 0.0 - 100.0 of traffic to divert to the canary deployment."
-  type        = number
-  default     = null
-}
-
-variable "enable_canary" {
-  description = "(Optional) Whether to use the values supplied for the canary and stage_variable_overrides or not."
-  type        = bool
-  default     = false
-}
-
-variable "stage_variable_overrides" {
-  description = "(Optional) Map of overridden stage variables (including new variables) for the canary deployment."
-  type        = any
-  default     = {}
-}
-
-variable "use_stage_cache" {
-  description = "(Optional) Whether the canary deployment uses the stage cache. Defaults to false."
-  type        = bool
-  default     = false
-}
-
-variable "client_certificate_id" {
-  description = "(Optional) Identifier of a client certificate for the stage."
-  type        = string
-  default     = null
-}
-
-variable "stage_variables" {
-  description = "(Optional) Map that defines the stage variables."
-  type        = any
-  default     = {}
-}
-
-variable "xray_tracing_enabled" {
-  description = "(Optional) Whether active tracing with X-ray is enabled. Defaults to false."
-  type        = bool
-  default     = false
-}
-variable "access_log_format" {
-  description = "(Required) Formatting and values recorded in the logs. For more information on configuring the log format rules visit the AWS documentation"
-  type        = string
-}
-
-variable "models" {
-  description = "(Optional) Models to create, keyed by model name. Each value takes `content_type` (for example `application/json`), `schema` (a JSON schema string) and an optional `description`."
-  type        = any
-  default     = {}
-}
-
-########################################
-# API Gateway Method Settings Variables
-########################################
-variable "method_settings" {
-  description = "Stage method settings"
-  type        = any
-  default     = {}
-}
-
-variable "metrics_enabled" {
-  description = "(Optional) Whether Amazon CloudWatch metrics are enabled for this method."
-  type        = string
-  default     = true
-}
-
-variable "logging_level" {
-  description = "(Optional) Logging level for this method, which effects the log entries pushed to Amazon CloudWatch Logs. The available levels are OFF, ERROR, and INFO."
-  type        = string
-  default     = "INFO"
-}
-
-variable "data_trace_enabled" {
-  description = "(Optional) Whether data trace logging is enabled for this method, which effects the log entries pushed to Amazon CloudWatch Logs."
-  type        = bool
-  default     = false
-}
-
-variable "throttling_burst_limit" {
-  description = "(Optional) Throttling burst limit. Default: -1 (throttling disabled)."
-  type        = number
-  default     = -1
-}
-
-variable "throttling_rate_limit" {
-  description = "(Optional) Throttling rate limit. Default: -1 (throttling disabled)."
-  type        = number
-  default     = -1
-}
-
-variable "caching_enabled" {
-  description = "(Optional) Whether responses should be cached and returned for requests. A cache cluster must be enabled on the stage for responses to be cached."
-  type        = bool
-  default     = true
-}
-
-variable "cache_ttl_in_seconds" {
-  description = "(Optional) Time to live (TTL), in seconds, for cached responses. The higher the TTL, the longer the response will be cached."
-  type        = number
-  default     = 300
-}
-
-variable "cache_data_encrypted" {
-  description = "(Optional) Whether the cached responses are encrypted."
-  type        = bool
-  default     = false
-}
-
-variable "require_authorization_for_cache_control" {
-  description = "(Optional) Whether authorization is required for a cache invalidation request."
-  type        = bool
-  default     = true
-}
-
-variable "unauthorized_cache_control_header_strategy" {
-  description = "(Optional) How to handle unauthorized requests for cache invalidation. The available values are `FAIL_WITH_403`, `SUCCEED_WITH_RESPONSE_HEADER`, `SUCCEED_WITHOUT_RESPONSE_HEADER`."
-  type        = string
-  default     = "SUCCEED_WITH_RESPONSE_HEADER"
-}
-
-################################
-# API Gateway API Key Variables
-################################
-variable "enable_api_key" {
-  description = "(Optional) Whether the API key can be used by callers. Defaults to `false`."
-  type        = bool
-  default     = false
-}
-
-variable "api_key_name" {
-  description = "(Required) Name of the API key."
-  type        = string
-  default     = null
-}
-
-variable "api_key_description" {
-  description = "(Optional) API key description. Defaults to `Managed by Terraform`."
-  type        = string
-  default     = null
-}
-
-###################################
-# API Gateway Usage Plan Variables
-###################################
-variable "create_usage_plan" {
-  description = "Allows creation of a usage plan. (Requires `var.enable_api_key = true`)"
-  type        = bool
-  default     = false
-}
-
-variable "usage_plans" {
-  description = "Map of objects that define the usage plan to be created."
-  type = list(
-    object({
-      name         = string
-      description  = string
-      burst_limit  = number
-      rate_limit   = number
-      quota_limit  = number
-      quota_offset = number
-      quota_period = string
-      stages       = list(string)
-    })
-  )
-  default = [{
-    burst_limit  = null
-    description  = null
-    name         = null
-    quota_limit  = null
-    quota_offset = null
-    quota_period = null
-    rate_limit   = null
-    stages       = [null]
-  }]
-}
-
-variable "api_keys" {
-  description = "Map of objects that define the usage plan to be created."
-  type = list(
-    object({
-      name       = string
-      key_type   = string
-      usage_plan = string
-    })
-  )
-  default = [{
-    key_type   = null
-    name       = null
-    usage_plan = null
-  }]
-}
-
-variable "client_name" {
-  description = "client name to use this api."
-  type        = string
-  default     = null
-}
-
-variable "limit" {
-  description = "(Optional) - Maximum number of requests that can be made in a given time period."
-  type        = number
-  default     = 20
-}
-
-variable "offset" {
-  description = "(Optional) - Number of requests subtracted from the given limit in the initial time period."
-  type        = number
-  default     = 2
-}
-
-variable "period" {
-  description = "(Optional) - Time period in which the limit applies. Valid values are `DAY`, `WEEK` or `MONTH`."
-  type        = string
-  default     = "WEEK"
-}
-
-variable "burst_limit" {
-  description = "(Optional) - The API request burst limit, the maximum rate limit over a time ranging from one to a few seconds, depending upon whether the underlying token bucket is at its full capacity."
-  type        = number
-  default     = 5
-}
-
-variable "rate_limit" {
-  description = "(Optional) - The API request steady-state rate limit."
-  type        = number
-  default     = 10
-}
-
-##############################
-# API Gateway domain variables
-##############################
-
-variable "create_api_domain_name" {
-  description = "Whether to create API domain name resource."
-  type        = bool
-  default     = false
-}
-
-variable "domain_names" {
+variable "stages" {
   description = <<-EOT
-    Fully-qualified domain name(s) to register. The domain names to use for API Gateway - will use the index of stage_names to select the domain name.
-    
-    Usage modes:
-    - Set to null or [] to skip custom domain configuration (use default AWS endpoint)
-    - Provide list of domain names when create_api_domain_name = true to create new custom domains
-    - Provide list of domain names when create_api_domain_name = false to use existing custom domains
+    (Optional) Stages to create, keyed by stage name. Every setting is per stage and optional:
+    - `description`, `variables` (stage variables), `documentation_version`, `xray_tracing_enabled`, `tags`
+    - `cache_cluster_enabled` (default `false`; a cache cluster is billed by the hour) and `cache_cluster_size` (default `"0.5"`)
+    - `client_certificate_id`: an API Gateway client certificate ID, or an ACM certificate ARN for mutual TLS to the backend
+    - `waf`: `{ web_acl_arn = ... }`, a WAFv2 web ACL (REGIONAL scope) to associate with the stage. An object, so the web ACL can be created in the same apply.
+    - `release`: the release (see `releases`) the stage serves
+    - `canary`: `percent_traffic`, `stage_variable_overrides`, `use_stage_cache`, and `release` to send the canary share to another release
+    - `method_settings`: keyed by method path (`*/*` for every method, or `<resource path>/<METHOD>`, for example `orders/GET`). Settings left out are not sent, so AWS's defaults apply. Throttling left out is `-1` (no method-level limit).
+    - `domain_mappings`: `{ domain_name, base_path, domain_name_id }`. `base_path` `null`, `""` or `"/"` maps the API at the root of the domain; a base path with a slash inside (`"v1/orders"`) needs a REGIONAL domain. `domain_name_id` is for a PRIVATE domain created outside this module.
+    - `execution_log_destination_arns`: CloudWatch Logs delivery destination ARNs that also receive this stage's execution logs (up to 1 MB per event; API Gateway keeps writing them to its own log group too). Execution logging must be on (`logging_level` `ERROR` or `INFO` in `method_settings`).
+    - `mcp_target`: expose the stage as MCP tools through an existing Amazon Bedrock AgentCore gateway. `gateway_identifier`, `tool_filters` (`path`, `methods`), optional `name`, `description`, `tool_overrides` (`name`, `path`, `method`, `description`: the way to give tools descriptions), `outbound_auth` (`IAM` (default), `API_KEY` with `api_key`, or `NONE`), `allowed_request_headers`, `allowed_query_parameters` and `allowed_response_headers`. The target is updated whenever the stage serves a new deployment, so AgentCore reads the API again.
   EOT
-  type        = list(string)
-  default     = null
-  # Uncomment the lines below if using terraform version 1.9.x
-  #  validation {
-  #    condition = (
-  #      var.domain_names == null ||
-  #      length(coalesce(var.domain_names, [])) == 0 ||
-  #      (var.create_api_domain_name == false && length(coalesce(var.domain_names, [])) > 0) ||
-  #      (var.create_api_domain_name == true && length(coalesce(var.domain_names, [])) > 0)
-  #    )
-  #    error_message = "When using custom domains, domain_names must be provided as a non-empty list. Set domain_names to null or [] to skip custom domain configuration."
-  #  }
-}
+  type = map(object({
+    description           = optional(string)
+    variables             = optional(map(string), {})
+    cache_cluster_enabled = optional(bool, false)
+    cache_cluster_size    = optional(string, "0.5")
+    client_certificate_id = optional(string)
+    documentation_version = optional(string)
+    xray_tracing_enabled  = optional(bool, false)
+    tags                  = optional(map(string), {})
+    waf = optional(object({
+      web_acl_arn = string
+    }))
+    release = optional(string)
+    canary = optional(object({
+      percent_traffic          = optional(number)
+      stage_variable_overrides = optional(map(string), {})
+      use_stage_cache          = optional(bool, false)
+      release                  = optional(string)
+    }))
+    method_settings = optional(map(object({
+      metrics_enabled                            = optional(bool)
+      logging_level                              = optional(string)
+      data_trace_enabled                         = optional(bool)
+      throttling_burst_limit                     = optional(number, -1)
+      throttling_rate_limit                      = optional(number, -1)
+      caching_enabled                            = optional(bool)
+      cache_ttl_in_seconds                       = optional(number)
+      cache_data_encrypted                       = optional(bool)
+      require_authorization_for_cache_control    = optional(bool)
+      unauthorized_cache_control_header_strategy = optional(string)
+    })), {})
+    domain_mappings = optional(list(object({
+      domain_name    = string
+      base_path      = optional(string)
+      domain_name_id = optional(string)
+    })), [])
+    execution_log_destination_arns = optional(list(string), [])
+    mcp_target = optional(object({
+      gateway_identifier = string
+      name               = optional(string)
+      description        = optional(string)
+      tool_filters = list(object({
+        path    = string
+        methods = list(string)
+      }))
+      tool_overrides = optional(list(object({
+        name        = string
+        path        = string
+        method      = string
+        description = optional(string)
+      })), [])
+      outbound_auth = optional(string, "IAM")
+      api_key = optional(object({
+        provider_arn   = string
+        location       = optional(string, "HEADER")
+        parameter_name = optional(string, "x-api-key")
+        prefix         = optional(string)
+      }))
+      allowed_request_headers  = optional(list(string))
+      allowed_query_parameters = optional(list(string))
+      allowed_response_headers = optional(list(string))
+    }))
+  }))
+  default = {}
 
-variable "domain_base_path" {
-  description = "(Optional) Path segment that must be prepended to the path when accessing the API via this mapping, for example `v1`. With `/` (the default) or an empty string, the API is exposed at the root of the given domain. Leading and trailing slashes are removed; API Gateway REST APIs do not allow a slash inside a base path."
-  type        = string
-  default     = "/"
-}
+  validation {
+    condition     = alltrue([for name in keys(var.stages) : can(regex("^[a-zA-Z0-9_-]{1,128}$", name))])
+    error_message = "Stage names may only contain letters, numbers, hyphens and underscores (1 to 128 characters)."
+  }
 
-variable "domain_certificate_arn" {
-  description = "The ARN of an AWS-managed certificate that will be used by the endpoint for the domain name."
-  type        = string
-  default     = null
-}
+  validation {
+    condition = alltrue(flatten([
+      for s in values(var.stages) : [
+        for m in values(s.method_settings) : m.logging_level == null || contains(["OFF", "ERROR", "INFO"], coalesce(m.logging_level, "OFF"))
+      ]
+    ]))
+    error_message = "method_settings logging_level must be OFF, ERROR or INFO."
+  }
 
-variable "mutual_tls_authentication" {
-  description = "An Amazon S3 URL that specifies the truststore for mutual TLS authentication as well as version, keyed at uri and version"
-  type        = map(string)
-  default     = {}
-}
+  validation {
+    condition = alltrue(flatten([
+      for s in values(var.stages) : [
+        for m in values(s.method_settings) : m.unauthorized_cache_control_header_strategy == null || contains(
+          ["FAIL_WITH_403", "SUCCEED_WITH_RESPONSE_HEADER", "SUCCEED_WITHOUT_RESPONSE_HEADER"],
+          coalesce(m.unauthorized_cache_control_header_strategy, "FAIL_WITH_403")
+        )
+      ]
+    ]))
+    error_message = "unauthorized_cache_control_header_strategy must be FAIL_WITH_403, SUCCEED_WITH_RESPONSE_HEADER or SUCCEED_WITHOUT_RESPONSE_HEADER."
+  }
 
-variable "certificate_type" {
-  description = "This resource currently only supports managing a single value. Valid values: `ACM` or `IAM`. If unspecified, defaults to `acm`. `IAM` (uploading the certificate body and key) only works with `EDGE` endpoints; AWS rejects it for `REGIONAL` (\"Uploading certificates is not supported for REGIONAL\"), so use `ACM` there."
-  type        = string
-  default     = "ACM"
-}
+  validation {
+    condition = alltrue([
+      for s in values(var.stages) : s.canary == null || try(s.canary.percent_traffic >= 0 && s.canary.percent_traffic <= 100, true)
+    ])
+    error_message = "canary percent_traffic must be between 0 and 100."
+  }
 
-variable "domain_certificate_name" {
-  description = "Unique name to use when registering this certificate as an IAM server certificate. Conflicts with certificate_arn, regional_certificate_arn, and regional_certificate_name. Required if certificate_arn is not set."
-  type        = string
-  default     = null
-}
+  validation {
+    condition = alltrue([
+      for s in values(var.stages) : s.mcp_target == null || (
+        contains(["IAM", "API_KEY", "NONE"], try(s.mcp_target.outbound_auth, "")) &&
+        (try(s.mcp_target.outbound_auth, "") != "API_KEY" || try(s.mcp_target.api_key.provider_arn, null) != null) &&
+        length(try(s.mcp_target.tool_filters, [])) > 0 &&
+        alltrue([
+          for f in try(s.mcp_target.tool_filters, []) : length(f.methods) > 0 && alltrue([
+            for m in f.methods : contains(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"], m)
+          ])
+        ])
+      )
+    ])
+    error_message = "mcp_target needs at least one tool filter with methods from GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS; outbound_auth must be IAM, API_KEY or NONE, and API_KEY needs api_key.provider_arn."
+  }
 
-variable "iam_certificate_body" {
-  description = "Certificate issued for the domain name being registered, in PEM format. Only valid for EDGE endpoint configuration type. Conflicts with certificate_arn, regional_certificate_arn, and regional_certificate_name"
-  type        = string
-  default     = null
-}
-
-variable "iam_certificate_chain" {
-  description = "Certificate for the CA that issued the certificate, along with any intermediate CA certificates required to create an unbroken chain to a certificate trusted by the intended API clients. Only valid for EDGE endpoint configuration type. Conflicts with certificate_arn, regional_certificate_arn, and regional_certificate_name."
-  type        = string
-  default     = null
-}
-
-variable "iam_certificate_private_key" {
-  description = "Private key associated with the domain certificate given in certificate_body. Only valid for EDGE endpoint configuration type. Conflicts with certificate_arn, regional_certificate_arn, and regional_certificate_name."
-  type        = string
-  default     = null
-}
-
-##############################
-# REST API Resource Policy
-##############################
-variable "create_rest_api_policy" {
-  description = "Enables creation of the resource policy for a given API."
-  type        = bool
-  default     = true
-}
-
-variable "rest_api_policy" {
-  description = "(Required) JSON formatted policy document that controls access to the API Gateway. For more information about building AWS IAM policy documents with Terraform, see the AWS IAM Policy Document Guide"
-  type        = string
-  default     = ""
-}
-
-################
-# WAF Variables
-################
-variable "enable_waf" {
-  description = "Enables associating existing WAF ACL to all stages."
-  type        = bool
-  default     = false
-}
-variable "waf_acl" {
-  description = "(Required) The ID of the WAF Regional WebACL to create an association."
-  type        = string
-  default     = null
+  validation {
+    condition     = alltrue([for s in values(var.stages) : length(coalesce(try(s.mcp_target.description, null), "-")) <= 170])
+    error_message = "mcp_target description must be 170 characters or less (the module adds the deployment id, and AgentCore allows 200)."
+  }
 }
 
 #######################
-# CloudWatch Variables
+# Access logging
 #######################
-variable "cloudwatch_role_arn" {
-  description = "(Required) for the `api_gateway_account` resource."
+variable "access_log_format" {
+  description = "(Optional) Format of the access log records, for example a JSON object of `$context` variables. When set, a CloudWatch log group is created and every stage logs to it."
   type        = string
   default     = null
 }
 
 variable "log_group_name" {
-  description = "(Optional, Forces new resource) The name of the log group. If omitted, Terraform will assign a random, unique name."
+  description = "(Optional, Forces new resource) Name of the access log group. If omitted, Terraform assigns a random, unique name."
   type        = string
   default     = null
 }
 
 variable "log_group_retention_in_days" {
-  description = "(Optional) Specifies the number of days you want to retain log events in the specified log group. Possible values are: 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1827, 3653, and 0. If you select 0, the events in the log group are always retained and never expire."
-  type        = string
+  description = "(Optional) Days to keep access log events: 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653, or 0 to keep them forever."
+  type        = number
   default     = 7
 }
 
 variable "log_group_kms_key" {
-  description = "(Optional) The ARN of the KMS Key to use when encrypting log data. Please note, after the AWS KMS CMK is disassociated from the log group, AWS CloudWatch Logs stops encrypting newly ingested data for the log group. All previously ingested data remains encrypted, and AWS CloudWatch Logs requires permissions for the CMK whenever the encrypted data is requested."
+  description = "(Optional) ARN of the KMS key used to encrypt the access logs."
+  type        = string
+  default     = null
+}
+
+#######################
+# Account settings
+#######################
+variable "manage_account_settings" {
+  description = "(Optional) Set the region's API Gateway account setting (the CloudWatch logging role used for execution logs) to `cloudwatch_role_arn`. It is one setting per region, shared by every API there. With AWS provider 6.x, destroying it resets the region's role, and so does turning this off later or destroying the module, so turn this on in one place only."
+  type        = bool
+  default     = false
+}
+
+variable "cloudwatch_role_arn" {
+  description = "(Optional) IAM role API Gateway uses to write execution logs to CloudWatch. Used only with `manage_account_settings = true`."
+  type        = string
+  default     = null
+}
+
+##############################
+# API Gateway domain variables
+##############################
+variable "domain_names" {
+  description = <<-EOT
+    (Optional) Custom domain names to create, keyed by domain name. Map stages to them with `domain_mappings` in `stages`. Each value takes:
+    - `endpoint_type`: `REGIONAL`, `EDGE` or `PRIVATE` (defaults to `endpoint_type` of the API)
+    - `certificate_arn`: ACM certificate (for `EDGE`, in us-east-1), or for `EDGE` only an IAM certificate given as `certificate_name`, `certificate_body`, `certificate_chain` and `certificate_private_key`
+    - `security_policy`, `endpoint_access_mode`, `ip_address_type`, `mutual_tls_authentication` (`truststore_uri`, `truststore_version`), `ownership_verification_certificate_arn`
+    - `routing_mode`: `BASE_PATH_MAPPING_ONLY`, `ROUTING_RULE_THEN_BASE_PATH_MAPPING` or `ROUTING_RULE_ONLY` (see `routing_rules`)
+    - `PRIVATE` domains: `policy` (who can call the domain) and `vpc_endpoint_ids` (VPC endpoints to associate)
+    - `tags`
+  EOT
+  type = map(object({
+    endpoint_type                          = optional(string)
+    certificate_arn                        = optional(string)
+    certificate_name                       = optional(string)
+    certificate_body                       = optional(string)
+    certificate_chain                      = optional(string)
+    certificate_private_key                = optional(string)
+    security_policy                        = optional(string)
+    endpoint_access_mode                   = optional(string)
+    ip_address_type                        = optional(string)
+    ownership_verification_certificate_arn = optional(string)
+    mutual_tls_authentication = optional(object({
+      truststore_uri     = string
+      truststore_version = optional(string)
+    }))
+    routing_mode     = optional(string)
+    policy           = optional(string)
+    vpc_endpoint_ids = optional(list(string), [])
+    tags             = optional(map(string), {})
+  }))
+  default = {}
+
+  validation {
+    condition = alltrue([
+      for d in values(var.domain_names) : d.endpoint_type == null || contains(["EDGE", "REGIONAL", "PRIVATE"], coalesce(d.endpoint_type, "REGIONAL"))
+    ])
+    error_message = "domain_names endpoint_type must be EDGE, REGIONAL or PRIVATE."
+  }
+
+  validation {
+    condition = alltrue([
+      for d in values(var.domain_names) : d.routing_mode == null || contains(
+        ["BASE_PATH_MAPPING_ONLY", "ROUTING_RULE_THEN_BASE_PATH_MAPPING", "ROUTING_RULE_ONLY"], coalesce(d.routing_mode, "BASE_PATH_MAPPING_ONLY")
+      )
+    ])
+    error_message = "domain_names routing_mode must be BASE_PATH_MAPPING_ONLY, ROUTING_RULE_THEN_BASE_PATH_MAPPING or ROUTING_RULE_ONLY."
+  }
+}
+
+variable "routing_rules" {
+  description = "(Optional) Routing rules for custom domains whose `routing_mode` uses them, keyed by a name of your choice. Each rule sends the requests it matches on `domain_name` to a stage of this API: `priority` (lowest first), `stage`, optional `strip_base_path`, and conditions `base_paths` (any of) and `headers` (any of `{ header, value_glob }`). A rule with both conditions needs both to match."
+  type = map(object({
+    domain_name     = string
+    priority        = number
+    stage           = string
+    strip_base_path = optional(bool, false)
+    base_paths      = optional(list(string), [])
+    headers = optional(list(object({
+      header     = string
+      value_glob = string
+    })), [])
+  }))
+  default = {}
+}
+
+################################
+# Usage plans and API keys
+################################
+variable "usage_plans" {
+  description = "(Optional) Usage plans to create. `name` and `stages` are required; quota and throttle values are optional. `method_throttles` sets per-method limits keyed `\"<stage> <resource path>/<METHOD>\"`, for example `\"prod /orders/GET\"`."
+  type = list(object({
+    name         = string
+    description  = optional(string)
+    stages       = list(string)
+    burst_limit  = optional(number)
+    rate_limit   = optional(number)
+    quota_limit  = optional(number)
+    quota_offset = optional(number)
+    quota_period = optional(string)
+    method_throttles = optional(map(object({
+      burst_limit = optional(number)
+      rate_limit  = optional(number)
+    })), {})
+    product_code = optional(string)
+    tags         = optional(map(string), {})
+  }))
+  default = []
+}
+
+variable "api_keys" {
+  description = "(Optional) API keys to create. `usage_plan` names the usage plan the key is added to. Leave `value` out to let AWS generate the key."
+  type = list(object({
+    name        = string
+    usage_plan  = optional(string)
+    key_type    = optional(string, "API_KEY")
+    description = optional(string)
+    enabled     = optional(bool, true)
+    value       = optional(string)
+    customer_id = optional(string)
+    tags        = optional(map(string), {})
+  }))
+  default = []
+}
+
+variable "client_name" {
+  description = "(Optional) Client name appended to every usage plan description (\"<description> for <client_name>.\")."
   type        = string
   default     = null
 }

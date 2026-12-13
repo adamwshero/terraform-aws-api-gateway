@@ -1,16 +1,19 @@
-# Complete example: two stages (dev, prod) with method settings, a usage plan and API key, a model,
-# a resource policy, WAF, X-Ray, access logging and redeploys only when the API changes.
-# Custom domains and the canary are behind variables that default to off.
+# Complete example: two stages (dev, prod) with their own settings, a usage plan and API key, a model, a
+# resource policy, WAF, X-Ray, dual-stack (IPv4 and IPv6) and redeploys only when the API changes.
+# Behind variables that default to off: a custom domain with a routing rule, the canary, and logging
+# (access logs, execution logs, and prod's execution logs delivered to a log group of your own).
 #
-# Note: the module manages the region's API Gateway account settings (aws_api_gateway_account).
-# Applying it sets the region's CloudWatch logging role to cloudwatch_role_arn (or the role created
-# below), replacing any role already set there.
+# Logging needs the region's API Gateway logging role (an account setting shared by every API in the region).
+# If the region already has one, set enable_logging = true. If not, also set manage_account_settings = true:
+# the module then sets the region's role to cloudwatch_role_arn, or to a role this example creates.
 
 terraform {
+  required_version = ">= 1.7.0"
+
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = ">= 5.75.0, < 6.0.0"
+      version = ">= 6.60.0"
     }
   }
 }
@@ -31,36 +34,49 @@ variable "name" {
   default     = "complete-example"
 }
 
-variable "cloudwatch_role_arn" {
-  description = "An existing role API Gateway can use to write CloudWatch logs. When null, one is created."
+variable "domain_name" {
+  description = "A custom domain name for the API: prod at the root, dev at /dev, and requests with the header x-environment: dev go to dev. Leave null to use the default execute-api URLs."
   type        = string
   default     = null
 }
 
-variable "domain_names" {
-  description = "Custom domain names, one per stage in order (dev, prod). Leave empty to use the default execute-api URLs."
-  type        = list(string)
-  default     = []
-}
-
 variable "certificate_arn" {
-  description = "ACM certificate in the same region that covers every name in domain_names."
+  description = "ACM certificate in the same region that covers domain_name."
   type        = string
   default     = null
 }
 
 variable "enable_canary" {
-  description = "Send 10% of each stage's requests to the canary, which sees the overridden stage variables."
+  description = "Send 10% of prod's requests to the canary, which sees the overridden stage variables."
   type        = bool
   default     = false
 }
 
+variable "enable_logging" {
+  description = "Turn on access logs, execution logs, and delivery of prod's execution logs to a log group created here. Needs the region's API Gateway logging role (see manage_account_settings)."
+  type        = bool
+  default     = false
+}
+
+variable "manage_account_settings" {
+  description = "Set the region's API Gateway logging role (shared by every API in the region) to cloudwatch_role_arn, or to a role created here."
+  type        = bool
+  default     = false
+}
+
+variable "cloudwatch_role_arn" {
+  description = "An existing role API Gateway can use to write CloudWatch logs, used with manage_account_settings. When null, one is created."
+  type        = string
+  default     = null
+}
+
 locals {
-  tags = { example = var.name }
+  tags        = { example = var.name }
+  create_role = var.manage_account_settings && var.cloudwatch_role_arn == null
 }
 
 resource "aws_iam_role" "cloudwatch" {
-  count = var.cloudwatch_role_arn == null ? 1 : 0
+  count = local.create_role ? 1 : 0
 
   name = "${var.name}-cloudwatch"
   assume_role_policy = jsonencode({
@@ -71,7 +87,7 @@ resource "aws_iam_role" "cloudwatch" {
 }
 
 resource "aws_iam_role_policy_attachment" "cloudwatch" {
-  count = var.cloudwatch_role_arn == null ? 1 : 0
+  count = local.create_role ? 1 : 0
 
   role       = aws_iam_role.cloudwatch[0].name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonAPIGatewayPushToCloudWatchLogs"
@@ -117,46 +133,76 @@ resource "aws_wafv2_web_acl" "this" {
   tags = local.tags
 }
 
+# Where prod's execution logs are also delivered (up to 1 MB per event; API Gateway keeps its own log group too).
+resource "aws_cloudwatch_log_group" "execution" {
+  count = var.enable_logging ? 1 : 0
+
+  name              = "/aws/apigateway/${var.name}-execution"
+  retention_in_days = 30
+  tags              = local.tags
+}
+
+resource "aws_cloudwatch_log_delivery_destination" "execution" {
+  count = var.enable_logging ? 1 : 0
+
+  name = "${var.name}-execution"
+
+  delivery_destination_configuration {
+    destination_resource_arn = aws_cloudwatch_log_group.execution[0].arn
+  }
+
+  tags = local.tags
+}
+
 module "api_gateway" {
   source = "../../../"
 
   api_name           = var.name
   description        = "Complete example API."
   endpoint_type      = "REGIONAL"
+  ip_address_type    = "dualstack"
   openapi_definition = file("${path.module}/openapi.yaml")
 
-  # Redeploy only when the API changes, so a plan with no changes is clean.
-  redeploy_on_every_apply = false
+  # Compress responses of 1 KB or more.
+  minimum_compression_size = 1024
 
-  # Stages
-  stage_names           = ["dev", "prod"]
-  stage_description     = "Complete example stage"
-  stage_variables       = { environment = var.name }
-  cache_cluster_enabled = false # set to true (and cache_cluster_size) for a cache cluster, billed hourly
-  xray_tracing_enabled  = true
-
-  # Access logging
-  log_group_name              = "/aws/apigateway/${var.name}"
-  log_group_retention_in_days = 30
-  access_log_format = jsonencode({
-    requestId = "$context.requestId", ip = "$context.identity.sourceIp", method = "$context.httpMethod",
-    path      = "$context.resourcePath", status = "$context.status", latency = "$context.responseLatency"
-  })
-  cloudwatch_role_arn = var.cloudwatch_role_arn != null ? var.cloudwatch_role_arn : aws_iam_role.cloudwatch[0].arn
-
-  # Per-stage method settings, keyed "<stage> <method path>".
-  method_settings = {
-    "dev */*" = {
-      metrics_enabled = true
-      logging_level   = "INFO"
+  stages = {
+    dev = {
+      description          = "Development"
+      variables            = { environment = "dev" }
+      xray_tracing_enabled = true
+      method_settings = {
+        "*/*" = { metrics_enabled = true, logging_level = var.enable_logging ? "INFO" : "OFF" }
+      }
+      domain_mappings = var.domain_name == null ? [] : [{ domain_name = var.domain_name, base_path = "dev" }]
     }
-    "prod */*" = {
-      metrics_enabled        = true
-      logging_level          = "ERROR"
-      throttling_burst_limit = 100
-      throttling_rate_limit  = 50
+
+    prod = {
+      description          = "Production"
+      variables            = { environment = "prod" }
+      xray_tracing_enabled = true
+      waf                  = { web_acl_arn = aws_wafv2_web_acl.this.arn }
+      method_settings = {
+        "*/*"        = { metrics_enabled = true, logging_level = var.enable_logging ? "ERROR" : "OFF", throttling_burst_limit = 100, throttling_rate_limit = 50 }
+        "orders/GET" = { throttling_burst_limit = 20, throttling_rate_limit = 10 }
+      }
+      domain_mappings                = var.domain_name == null ? [] : [{ domain_name = var.domain_name }]
+      execution_log_destination_arns = var.enable_logging ? [aws_cloudwatch_log_delivery_destination.execution[0].arn] : []
+      canary                         = var.enable_canary ? { percent_traffic = 10, stage_variable_overrides = { environment = "prod-canary" } } : null
     }
   }
+
+  # Access logs for every stage.
+  access_log_format = var.enable_logging ? jsonencode({
+    requestId = "$context.requestId", ip = "$context.identity.sourceIp", method = "$context.httpMethod",
+    path      = "$context.resourcePath", status = "$context.status", latency = "$context.responseLatency"
+  }) : null
+  log_group_name              = "/aws/apigateway/${var.name}"
+  log_group_retention_in_days = 30
+
+  # The region's logging role, only when asked (it is shared by every API in the region).
+  manage_account_settings = var.manage_account_settings
+  cloudwatch_role_arn     = var.cloudwatch_role_arn != null ? var.cloudwatch_role_arn : try(aws_iam_role.cloudwatch[0].arn, null)
 
   # A model for request or response validation.
   models = {
@@ -180,39 +226,42 @@ module "api_gateway" {
     Statement = [{ Effect = "Allow", Principal = "*", Action = "execute-api:Invoke", Resource = "execute-api:/*" }]
   })
 
-  # WAF on every stage.
-  enable_waf = true
-  waf_acl    = aws_wafv2_web_acl.this.arn
-
-  # Usage plan with one API key, for the /orders path.
-  create_usage_plan = true
-  enable_api_key    = true
+  # Usage plan with one API key for the /orders path, and a tighter limit on prod's GET /orders.
   usage_plans = [{
     name         = "${var.name}-partners"
     description  = "Partner usage plan"
+    stages       = ["dev", "prod"]
     burst_limit  = 20
     rate_limit   = 10
     quota_limit  = 10000
-    quota_offset = 0
     quota_period = "MONTH"
-    stages       = ["dev", "prod"]
+    method_throttles = {
+      "prod /orders/GET" = { burst_limit = 5, rate_limit = 2 }
+    }
   }]
   api_keys = [{
     name       = "${var.name}-partner"
-    key_type   = "API_KEY"
     usage_plan = "${var.name}-partners"
   }]
 
-  # Custom domains (optional): one per stage, mapped at the root of the domain.
-  create_api_domain_name = length(var.domain_names) > 0
-  domain_names           = var.domain_names
-  certificate_type       = "ACM"
-  domain_certificate_arn = var.certificate_arn
-
-  # Canary (optional): the same deployment, with overridden stage variables for a share of requests.
-  enable_canary            = var.enable_canary
-  percent_traffic          = 10
-  stage_variable_overrides = { environment = "${var.name}-canary" }
+  # Custom domain (optional): prod at the root, dev at /dev, and a rule that sends requests with the header
+  # x-environment: dev to dev, before the base path mappings are looked at.
+  domain_names = var.domain_name == null ? {} : {
+    (var.domain_name) = {
+      certificate_arn = var.certificate_arn
+      security_policy = "TLS_1_2"
+      ip_address_type = "dualstack"
+      routing_mode    = "ROUTING_RULE_THEN_BASE_PATH_MAPPING"
+    }
+  }
+  routing_rules = var.domain_name == null ? {} : {
+    dev-by-header = {
+      domain_name = var.domain_name
+      priority    = 10
+      stage       = "dev"
+      headers     = [{ header = "x-environment", value_glob = "dev" }]
+    }
+  }
 
   tags = local.tags
 
@@ -220,19 +269,18 @@ module "api_gateway" {
   depends_on = [aws_iam_role_policy_attachment.cloudwatch]
 }
 
-output "rest_api_id" {
-  value = module.api_gateway.api_gateway_rest_api_id
-}
-
 output "invoke_urls" {
   description = "Call GET <url>/hello, or GET <url>/orders with an x-api-key header."
-  value = {
-    for stage in ["dev", "prod"] : stage => "https://${module.api_gateway.api_gateway_rest_api_id}.execute-api.${var.region}.amazonaws.com/${stage}"
-  }
+  value       = { for name, stage in module.api_gateway.stages : name => stage.invoke_url }
 }
 
-output "custom_domains" {
-  description = "The domain names created for the REGIONAL ACM case, including regional_domain_name and regional_zone_id for DNS alias records."
-  value       = module.api_gateway.aws_api_gateway_domain_name
+output "api_key" {
+  description = "The partner API key (terraform output -raw api_key)."
+  value       = module.api_gateway.api_key_values["${var.name}-partner"]
   sensitive   = true
+}
+
+output "custom_domain_target" {
+  description = "Create a DNS alias (A and AAAA) record for domain_name that points to this target."
+  value       = var.domain_name == null ? null : module.api_gateway.domain_names[var.domain_name]
 }

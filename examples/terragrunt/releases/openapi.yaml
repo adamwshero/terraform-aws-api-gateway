@@ -1,6 +1,6 @@
 openapi: 3.0.1
 info:
-  title: terragrunt-releases-example
+  title: releases-example
   version: "1.0"
 paths:
   /hello:

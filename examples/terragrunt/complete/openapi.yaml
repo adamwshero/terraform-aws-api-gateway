@@ -1,6 +1,6 @@
 openapi: 3.0.1
 info:
-  title: terragrunt-complete-example
+  title: complete-example
   version: "1.0"
 # API keys are read from the x-api-key header.
 x-amazon-apigateway-api-key-source: HEADER

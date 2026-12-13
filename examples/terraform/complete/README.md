@@ -1,13 +1,12 @@
 # Complete example
 
-Two stages (`dev`, `prod`) of a REGIONAL REST API with:
+Two stages (`dev`, `prod`) of a dual-stack (IPv4 and IPv6) REGIONAL REST API, each with its own settings:
 
-- per-stage method settings (metrics, logging, throttling on `prod`)
-- a usage plan with an API key, required by `GET /orders`
-- a model, a resource policy, X-Ray tracing and access logging
-- a WAF web ACL with a rate-limit rule on both stages
-- redeploys only when the API changes (`redeploy_on_every_apply = false`)
-- optional custom domains and canary, off by default
+- stage variables, X-Ray, metrics; on `prod` also throttling, a per-method limit on `GET /orders` and a WAF web ACL with a rate-limit rule
+- a usage plan with an API key, required by `GET /orders`, with a tighter limit on `prod`'s `GET /orders`
+- a model, a resource policy and response compression
+- redeploys only when the API changes
+- off by default: logging, a custom domain with a routing rule, and a canary on `prod`
 
 The API in [openapi.yaml](openapi.yaml) uses mock integrations, so it works without a backend.
 
@@ -15,26 +14,30 @@ The API in [openapi.yaml](openapi.yaml) uses mock integrations, so it works with
 terraform init
 terraform apply
 curl "$(terraform output -json invoke_urls | jq -r .dev)/hello"
+curl -H "x-api-key: $(terraform output -raw api_key)" "$(terraform output -json invoke_urls | jq -r .prod)/orders"
 ```
 
-`GET /orders` needs the API key in an `x-api-key` header. Find its value in the API Gateway console under API keys, or with `aws apigateway get-api-keys --include-values`.
-
-## Custom domains
-
-Pass one domain name per stage, in stage order, and an ACM certificate in the same region that covers all of them:
+## Custom domain
 
 ```sh
 terraform apply \
-  -var='domain_names=["api-dev.example.com","api.example.com"]' \
+  -var='domain_name=api.example.com' \
   -var='certificate_arn=arn:aws:acm:us-east-1:111111111111:certificate/...'
 ```
 
-Each domain is mapped at its root. Point DNS at the `regional_domain_name` and `regional_zone_id` in `terraform output -json custom_domains`. API Gateway reserves `/ping` and `/sping` at the root of custom domains for its own health checks, so avoid those paths.
+`prod` is mapped at the root of the domain and `dev` at `/dev`. A routing rule sends requests that carry the header `x-environment: dev` to `dev` as well. Point DNS (A and AAAA alias records) at the target in `terraform output custom_domain_target`. API Gateway reserves `/ping` and `/sping` at the root of custom domains for its own health checks, so avoid those paths.
+
+## Logging
+
+```sh
+terraform apply -var='enable_logging=true'
+```
+
+This turns on access logs, execution logs (`INFO` on `dev`, `ERROR` on `prod`), and also delivers `prod`'s execution logs to a log group of your own (events up to 1 MB; API Gateway keeps writing them to its own log group too). Logging needs the region's API Gateway logging role, an account setting shared by every API in the region. If the region has none, add `-var='manage_account_settings=true'`: the module then sets it to `cloudwatch_role_arn`, or to a role this example creates.
 
 ## Notes
 
-- The module manages the region's API Gateway account settings. Applying this example sets the region's CloudWatch logging role to `cloudwatch_role_arn`, or to a role it creates, replacing any role already set there. If your region already has one, pass it as `cloudwatch_role_arn`.
-- The first apply creates method settings that need one more `terraform apply` to settle: the AWS provider does not send `false` values when it creates them. After that, plans with no changes are clean.
-- Costs: the WAF web ACL and its rule are billed monthly (prorated hourly), plus per-request charges. `cache_cluster_enabled = false` avoids the cache cluster the module turns on by default.
+- `-var='enable_canary=true'` sends 10% of `prod`'s requests to its canary, which sees `environment = prod-canary`.
+- Costs: the WAF web ACL and its rule are billed monthly (prorated hourly), plus per-request charges. No stage has a cache cluster.
 
 Run `terraform destroy` when you are done.
