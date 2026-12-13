@@ -48,6 +48,26 @@ jobs:
       - name: Validate
         run: terraform validate
 
+      # With manage_account_settings, logging must wait for the region's logging role (2.0.1): stages and method
+      # settings must reach aws_api_gateway_account.settings in the dependency graph.
+      - name: Logging waits for the account setting
+        run: |
+          terraform graph > graph.dot
+          python3 - <<'PY'
+          import re
+          edges = {}
+          for a, b in re.findall(r'"([^"]+)" -> "([^"]+)"', open("graph.dot").read()):
+              edges.setdefault(a, set()).add(b)
+          def reaches(src, dst, seen):
+              if src == dst:
+                  return True
+              seen.add(src)
+              return any(reaches(n, dst, seen) for n in edges.get(src, ()) if n not in seen)
+          for src in ("aws_api_gateway_stage.this", "aws_api_gateway_method_settings.this"):
+              assert reaches(src, "aws_api_gateway_account.settings", set()), f"{src} does not wait for aws_api_gateway_account.settings"
+          print("stages and method settings wait for the account setting")
+          PY
+
       # The tests live in test/, not the default tests/, so `terraform init` on Terraform 1.6 to 1.10
       # (for example under Terragrunt) does not try to parse them.
       - name: Unit tests (mocked AWS provider, no credentials)
