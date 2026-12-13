@@ -334,7 +334,7 @@ variable "log_group_kms_key" {
 # Account settings
 #######################
 variable "manage_account_settings" {
-  description = "(Optional) Set the region's API Gateway account setting (the CloudWatch logging role used for execution logs) to `cloudwatch_role_arn`. It is one setting per region, shared by every API there. With AWS provider 6.x, destroying it resets the region's role, so turn this on in one place only."
+  description = "(Optional) Set the region's API Gateway account setting (the CloudWatch logging role used for execution logs) to `cloudwatch_role_arn`. It is one setting per region, shared by every API there. With AWS provider 6.x, destroying it resets the region's role, and so does turning this off later or destroying the module, so turn this on in one place only."
   type        = bool
   default     = false
 }
