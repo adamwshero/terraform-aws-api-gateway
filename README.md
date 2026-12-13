@@ -327,7 +327,7 @@ The module sets only minimum versions: Terraform 1.7 (for `removed` blocks) and 
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.75.0 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 6.53.0 |
 
 ## Modules
 

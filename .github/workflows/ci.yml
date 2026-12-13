@@ -85,7 +85,7 @@ jobs:
       # Same command as the pre-commit hook, in check mode: fails if the block between
       # BEGIN_TF_DOCS and END_TF_DOCS differs from what terraform-docs generates.
       - name: Check README
-        run: terraform-docs markdown --output-file README.md --output-check .
+        run: terraform-docs markdown --lockfile=false --output-file README.md --output-check .
 
   root-module-init:
     # Terragrunt runs the module as the root module, so `terraform init` reads every file in the
