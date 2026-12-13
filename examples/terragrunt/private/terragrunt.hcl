@@ -1,16 +1,23 @@
-# Private example as a Terragrunt unit: a PRIVATE REST API that only accepts requests arriving
-# through one interface VPC endpoint for execute-api. Same inputs as examples/terraform/private.
+# Private example as a Terragrunt unit: a PRIVATE REST API that only accepts requests arriving through one
+# interface VPC endpoint for execute-api. Same inputs as examples/terraform/private.
+#
+# The VPC endpoint comes from outside this unit. In a real layout it would come from another unit:
+#
+#   dependency "vpc" {
+#     config_path = "../vpc"
+#   }
+#   ...
+#   vpc_endpoint_id = dependency.vpc.outputs.execute_api_endpoint_id
 
 include "root" {
   path = find_in_parent_folders("root.hcl")
 }
 
 terraform {
-  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.6.0"
+  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=2.0.0"
 }
 
 locals {
-  # An interface VPC endpoint for com.amazonaws.<region>.execute-api in the VPC that calls the API.
   vpc_endpoint_id = "vpce-0123456789abcdef0"
 }
 
@@ -20,13 +27,9 @@ inputs = {
   put_rest_api_mode  = "merge"
   openapi_definition = file("${get_terragrunt_dir()}/openapi.yaml")
 
-  redeploy_on_every_apply = false
-  stage_names             = ["dev"]
-  cache_cluster_enabled   = false
-
-  log_group_name      = "/aws/apigateway/terragrunt-private-example"
-  access_log_format   = jsonencode({ requestId = "$context.requestId", vpce = "$context.identity.vpceId", status = "$context.status" })
-  cloudwatch_role_arn = "arn:aws:iam::111111111111:role/apigateway-cloudwatch"
+  stages = {
+    dev = {}
+  }
 
   # Only requests that come through the VPC endpoint are allowed.
   rest_api_policy = jsonencode({

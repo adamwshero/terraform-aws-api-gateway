@@ -4,6 +4,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Weekly, against the newest AWS provider, to catch provider releases that break the module.
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,8 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Oldest and newest AWS provider versions this module supports.
-        aws_provider: ["5.75.0", "5.100.0"]
+        # Oldest supported AWS provider and the newest one tested.
+        aws_provider: ["6.53.0", "6.75.0"]
     steps:
       - uses: actions/checkout@v4
 
@@ -65,11 +69,6 @@ jobs:
       - name: Lint (fails on any issue)
         run: tflint --format compact
 
-      # The 17 unused input variables are removed in 2.0.0; report them without failing.
-      - name: Report unused input variables
-        continue-on-error: true
-        run: tflint --format compact --enable-rule=terraform_unused_declarations
-
   readme:
     name: README generated block is up to date (terraform-docs 0.25.1)
     runs-on: ubuntu-latest
@@ -96,7 +95,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        terraform: ["1.5.7", "1.6.6", "1.10.5"]
+        terraform: ["1.7.5", "1.10.5"]
     steps:
       - uses: actions/checkout@v4
 
@@ -111,14 +110,14 @@ jobs:
           terraform validate
 
   minimum-terraform:
-    name: validate on the oldest supported Terraform (0.13.1)
+    name: validate on the oldest supported Terraform (1.7.5) and AWS provider (6.53.0)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: 0.13.1
+          terraform_version: 1.7.5
           terraform_wrapper: false
 
       - name: Pin the oldest supported AWS provider
@@ -126,7 +125,7 @@ jobs:
           cat > ci_override.tf <<EOF
           terraform {
             required_providers {
-              aws = { source = "hashicorp/aws", version = "5.75.0" }
+              aws = { source = "hashicorp/aws", version = "6.53.0" }
             }
           }
           EOF
@@ -142,7 +141,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        aws_provider: ["5.75.0", "5.100.0"]
+        aws_provider: ["6.53.0", "6.75.0"]
     steps:
       - uses: actions/checkout@v4
 
@@ -185,3 +184,50 @@ jobs:
         run: |
           terragrunt hcl fmt --check
           terragrunt hcl validate
+
+  upgrade-script:
+    name: scripts/upgrade-to-2.0.py writes the expected moved blocks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Compare with the expected output
+        run: |
+          python3 scripts/upgrade-to-2.0.py test/fixtures/upgrade/state-1.6.json > /tmp/moved.tf
+          diff -u test/fixtures/upgrade/expected-moved.tf /tmp/moved.tf
+
+      - name: The output is valid, formatted HCL
+        run: terraform fmt -check /tmp/moved.tf
+
+  newest-provider:
+    # Weekly (and on demand): the unit tests and every example against the newest AWS provider release.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    name: unit tests and examples on the newest AWS provider
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Unit tests
+        run: |
+          terraform init -backend=false -input=false -upgrade -test-directory=test
+          terraform version
+          terraform test -test-directory=test
+
+      - name: Validate every Terraform example
+        run: |
+          for dir in examples/terraform/*/; do
+            echo "::group::$dir"
+            terraform -chdir="$dir" init -backend=false -input=false -upgrade
+            terraform -chdir="$dir" validate
+            echo "::endgroup::"
+          done

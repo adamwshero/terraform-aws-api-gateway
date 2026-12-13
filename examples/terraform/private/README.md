@@ -11,10 +11,20 @@ terraform apply -var='vpc_endpoint_id=vpce-0123456789abcdef0'
 
 From inside the VPC, with private DNS enabled on the endpoint, call `GET <invoke_url>/hello`. Requests from anywhere else are refused.
 
+## Private custom domain (optional)
+
+```sh
+terraform apply \
+  -var='vpc_endpoint_id=vpce-0123456789abcdef0' \
+  -var='private_domain_name=api.internal.example.com' \
+  -var='certificate_arn=arn:aws:acm:us-east-1:111111111111:certificate/...'
+```
+
+The domain gets its own policy (the same VPC endpoint condition) and an access association with the VPC endpoint, and the stage is mapped at its root. Point a private DNS record for the name at the VPC endpoint.
+
 ## Notes
 
-- A PRIVATE API cannot be deployed until it has a resource policy. The module creates the policy before the deployment (before 1.5.0 the first apply could fail with "Private REST API doesn't have a resource policy attached to it").
+- A PRIVATE API cannot be deployed until it has a resource policy. The module creates the policy before the deployment.
 - `put_rest_api_mode = "merge"` keeps settings that are not in the OpenAPI definition, such as VPC endpoint associations made outside Terraform.
-- The module manages the region's API Gateway account settings. Applying this example sets the region's CloudWatch logging role to `cloudwatch_role_arn`, or to a role it creates, replacing any role already set there.
 
 Run `terraform destroy` when you are done.

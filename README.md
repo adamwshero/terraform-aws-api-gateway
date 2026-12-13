@@ -22,19 +22,19 @@ Build RESTful APIs optimized for serverless workloads and HTTP backends using HT
 ## Module Capabilities
 
 - Uses OpenAPI 3.x Specification
-- Deploy REST API to many stages
-- Supports many method settings & paths for each stage
-- Supports models
-- Supports creation of many API Keys
-- Supports creation of many stages
-- Supports stage canaries (a share of requests with overridden stage variables, see Special Notes).
-- Supports keeping named releases, so a stage can roll back to or be promoted to an earlier deployment (`releases`, 1.6.0+)
-- Supports creation of domain name and its mapping
-- Supports assigning many API Keys to many usage plans
-- Supports assigning many usage plans to many stages
-- Supports WAF integration for stages
-- Supports VPC Link for `EDGE` & `REGIONAL` type API's
-- Supports VPC Endpoints for `PRIVATE` type API's
+- Stages keyed by name, each with its own settings: stage variables, cache, X-Ray, canary, method settings, WAF, client certificate, custom domain mappings
+- Keeps named releases, so a stage can roll back to or be promoted to an earlier deployment (`releases`)
+- Redeploys only when the API changes (or on every apply, if you ask)
+- Custom domain names (`REGIONAL`, `EDGE`, `PRIVATE`) with base path mappings, multi-level base paths (`v1/orders`), routing rules by header or base path, mutual TLS, TLS security policies and dual-stack (IPv6)
+- Private custom domain names with VPC endpoint associations
+- Exposes stages to AI agents as MCP tools through an Amazon Bedrock AgentCore gateway (`mcp_target`)
+- Access logs, and execution logs delivered to your own CloudWatch Logs, S3 or Firehose destination (up to 1 MB per event)
+- Models, usage plans (with per-method throttles), API keys, resource policy
+- Dual-stack (IPv4 and IPv6) and enhanced TLS security policies for the API's own endpoint
+- WAF integration per stage
+- VPC Endpoints for `PRIVATE` type API's, and VPC Link integrations defined in the OpenAPI definition
+- Leaves the region's API Gateway account settings alone unless asked (`manage_account_settings`)
+- `region` to manage the resources in another region (AWS provider 6.x)
   <br>
 
 ## Distributed Architecture Example Using PrivateLink (Preferred for public API's)
@@ -52,29 +52,29 @@ Build RESTful APIs optimized for serverless workloads and HTTP backends using HT
   - You already have Network Load Balancer (NLB) with an IP type target group created if you are creating an API using the `regional` or `edge` deployment type.
   - You already have VPC Link setup and configured to point to your internal Network Load Balancer (NLB) if you are creating an API using the `regional` or `edge` deployment type.
   - You have already configured a VPC endpoint(s) that your NLB is using as targets if you are creating an API using the `regional` or `edge` deployment type. That VPC endpoint is connected to a VPC Endpoint Service in the same account or another account. (see architecture diagram)
-- All Scenarios
-  _ You already have created the CloudWatch Log Group for your access logging. This is different from execution log groups which is created automatically by API Gateway and is not manageable by Terraform.
-  _ You already have created the IAM role and policy for API Gateway execution. This role is needed so that it can create the CloudWatch Log Group and push log streams to it.
+- Logging
+  - Access logs and execution logs need the region's API Gateway logging role, an account setting shared by every API in the region. Set it once per region, with this module (`manage_account_settings = true` and `cloudwatch_role_arn`) or elsewhere.
   <br>
 
 ## Usage
 
-- The definition of the API is managed using the OpenAPI 3.x standard and is contained in a openapi.yaml file. This file contains the paths, authorization integrations, VPC Link integrations, responses, authorizers, etc. The goal is to configure as much of the API in this .yaml as possible and use Terragrunt to manage the broader context of API Gateway. This approach also reduces greatly the amount of Terraform resources that need to be created/managed.
-- The resources abstracted from Terraform and into OpenAPI spec are listed below. Because of this, there are no inputs in Terraform for the REST API itself except for the `name`, `description`, `body`, and `put_rest_api_mode`. To provide inputs for these resources, you must do so in the openapi.yaml file using the [AWS OpenAPI Extensions from the developer guide](https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-swagger-extensions.html).
+- The definition of the API is managed using the OpenAPI 3.x standard and is contained in a openapi.yaml file. This file contains the paths, authorization integrations, VPC Link integrations, responses, authorizers, etc. The goal is to configure as much of the API in this .yaml as possible and use Terraform or Terragrunt to manage the broader context of API Gateway. This approach also reduces greatly the amount of Terraform resources that need to be created/managed.
+- The resources below are defined in the OpenAPI specification instead of Terraform. To configure them, use the [AWS OpenAPI Extensions from the developer guide](https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-swagger-extensions.html). This includes integration settings such as response streaming (`responseTransferMode`) and private integrations with an Application Load Balancer.
 
   ```
   aws_api_gateway_resource
   aws_api_gateway_method
   aws_api_gateway_method_response
-  aws_api_gateway_method_settings
   aws_api_gateway_integration
   aws_api_gateway_integration_response
   aws_api_gateway_gateway_response
-  aws_api_gateway_model
+  aws_api_gateway_authorizer
+  aws_api_gateway_request_validator
   ```
 
-- The API is deployed every time a change is made in Terraform. This is done to ensure that the deploy being used matches with the most recent deploy. Otherwise, this can be unexpectedly out-of-sync. Set `redeploy_on_every_apply = false` to redeploy only when the API definition, resource policy or models change, so a plan with no changes is clean.
+- The API is redeployed when `openapi_definition`, `put_rest_api_mode`, `rest_api_policy`, `models`, `binary_media_types`, `minimum_compression_size`, `api_key_source` or `redeployment_triggers` change, so a plan with no changes is clean. Set `redeploy_on_every_apply = true` to redeploy on every apply, as 1.4.x did.
 - This module was initially built to suit a public REST API over Private Link and as such, depended on a Network Load Balancer (NLB) to function with VPC Link. You can choose to remove this dependency for private API's not using the `regional` or `edge` deployment type.
+- Upgrading from 1.x: see [UPGRADE-2.0.md](UPGRADE-2.0.md).
   <br>
 
 ## Special Notes
@@ -85,118 +85,111 @@ Build RESTful APIs optimized for serverless workloads and HTTP backends using HT
   - When using `put_rest_api_mode` = `merge`, and you rename/remove a resource in the body, that resource change WILL NOT be reflected in the console.
   - When using `put_rest_api_mode` = `overwrite`, the AWS APIGW console reflects all changes you make accurately. However, be aware of the warning issued by the provider about using `overwrite` mode. We have not experienced issues using it so far with this module and implementation but in tests, we have only toggled this mode when we are renaming resource paths or removing resources from the body altogether.
 - (PRIVATE Type API Endpoint)
-  - When a REST API type of `PRIVATE` is needed, the VPC endpoints must be specified in the `openapi.yaml` definition. This is especially called out since it is not obvious as most modules allow setting this in the Terraform input block.
-    ```
-      x-amazon-apigateway-endpoint-configuration:
-        vpcEndpointIds: [""]
-        disableExecuteApiEndpoint: true
-    ```
-- (Deployments History vs. Deployment being used)
-  - By default (`redeploy_on_every_apply = true`) we deploy every time using `timestamp()` in the `aws_api_gateway_deployment` resource. If we do not, sometimes the
-    deployment history has new deployments but the actual deployment in-use by the stage might be an older one.
-  - With `redeploy_on_every_apply = false`, a new deployment is created only when `openapi_definition`, `put_rest_api_mode`, `rest_api_policy`, `models` or `redeployment_triggers` change. If something outside this module changes the API (for example resources added to it in your own configuration), add a value that changes with it to `redeployment_triggers`. This will be the default in 2.0.0.
-  - Currently there is almost always one deployment, which is the most recent one. When there are multiple deployments in history, only the most recent will be used by default.
-- (Removing a stage)
-  - The resource policy is created once per stage. Removing a stage destroys one copy, and that deletes the API's policy until the next `apply` puts it back. In between, a `PRIVATE` API refuses requests, and an API whose policy restricts callers (for example an IP allowlist) is open to everyone. Run `apply` twice when removing a stage. This is planned to be fixed in 2.0.0.
+  - A `PRIVATE` API needs a `rest_api_policy`; the module creates it before the first deployment. Set `vpc_endpoint_ids` to let those VPC endpoints call the API by its own DNS name.
+- (Deployments)
+  - All stages serve the API's one deployment, which is replaced when the API changes. With `releases`, each stage serves the release it names instead.
+  - If something outside this module changes the API (for example resources added to it in your own configuration), add a value that changes with it to `redeployment_triggers`.
+- (Method settings)
+  - Settings left out of `method_settings` are not sent, so AWS's defaults apply. For caching that means authorization is required to invalidate the cache (`require_authorization_for_cache_control = true`) and unauthorized requests get a warning header (`SUCCEED_WITH_RESPONSE_HEADER`). Throttling left out is `-1`, no method-level limit.
+- (Cache cluster)
+  - A stage gets a cache cluster only with `cache_cluster_enabled = true`. Cache clusters are billed by the hour.
 - (Canary)
-  - The canary uses the same deployment as the stage (`canary_settings.deployment_id` is required since AWS provider 5.75.0). Requests in the canary share (`percent_traffic`) see `stage_variable_overrides`, so integrations that read stage variables can send that share to a different backend. It does not test a new API definition.
+  - Requests in a stage's canary share (`canary.percent_traffic`) see `canary.stage_variable_overrides`. Without `canary.release` the canary serves the same deployment as the stage; with it (and `releases`), it serves another release.
   - With access logging on, API Gateway writes canary requests to `<log_group_name>/Canary`, a log group it creates itself. Terraform does not manage it, so it stays after a destroy.
-  - Domain names supports only one ACM Certificate for all the domain names, so the certificate must be valid for all the chosen domain names.
-- (Using Existing Domains) \* In the case where you need to use an existing domain (e.g. `create_api_domain_name = false`), ensure that both `domain_names` and `domain_base_path` are set to the desired values.
+- (Account settings)
+  - The region's API Gateway logging role is one setting shared by every API in the region. The module sets it only with `manage_account_settings = true`. With AWS provider 6.x, destroying that setting resets the region's role, so manage it in one place only.
+- (WAF)
+  - A stage takes `waf = { web_acl_arn = ... }`. It is an object so that the web ACL can be created in the same apply.
   <br>
 
-## Custom Domain Configuration Modes
+## Custom Domains
 
-This module supports three modes for custom domain configuration:
-
-### 1. No Custom Domain (Default AWS Endpoint)
-
-Use the default AWS-provided API Gateway endpoint without any custom domain:
+Custom domains are created with `domain_names`, keyed by domain name. Stages are mapped to them, or to domains created elsewhere, with `domain_mappings`:
 
 ```hcl
-module "api_gateway" {
-  source = "github.com/adamwshero/terraform-aws-api-gateway"
+  domain_names = {
+    "api.example.com" = {
+      certificate_arn = "arn:aws:acm:us-east-1:111111111111:certificate/..."
+      security_policy = "TLS_1_2"
+      ip_address_type = "dualstack"
+    }
+  }
 
-  api_name            = "my-api"
-  openapi_definition  = file("openapi.yaml")
-  stage_names         = ["dev", "prod"]
-
-  # No custom domain - use default AWS endpoint
-  create_api_domain_name = false
-  domain_names           = null  # or []
-
-  # ... other configuration
-}
+  stages = {
+    prod = { domain_mappings = [{ domain_name = "api.example.com" }] }                       # https://api.example.com/
+    dev  = { domain_mappings = [{ domain_name = "api.example.com", base_path = "dev" }] }     # https://api.example.com/dev
+    v1   = { domain_mappings = [{ domain_name = "legacy.example.com", base_path = "v1" }] }  # a domain created elsewhere
+  }
 ```
 
-### 2. Create New Custom Domain
-
-Create new custom domain name(s) managed by this module:
+- `base_path` `null`, `""` or `"/"` maps the stage at the root of the domain. A base path with a slash inside (`"v1/orders"`) is a multi-level mapping, which AWS allows on `REGIONAL` domains.
+- `endpoint_type` of a domain defaults to the API's. An ACM certificate goes in `certificate_arn` (for `EDGE`, it must be in us-east-1). `EDGE` domains can also use an IAM certificate (`certificate_name`, `certificate_body`, `certificate_chain`, `certificate_private_key`); AWS refuses that for `REGIONAL`.
+- The `domain_names` output has the targets for DNS alias records: `regional_domain_name` and `regional_zone_id`, or `cloudfront_domain_name` and `cloudfront_zone_id`.
+- Private custom domains: set `endpoint_type = "PRIVATE"`, a `policy` and the `vpc_endpoint_ids` that may call it. See [examples/terraform/private](examples/terraform/private).
+- Routing rules send requests on a domain to a stage by header or base path, before (or instead of) base path mappings:
 
 ```hcl
-module "api_gateway" {
-  source = "github.com/adamwshero/terraform-aws-api-gateway"
-
-  api_name            = "my-api"
-  openapi_definition  = file("openapi.yaml")
-  stage_names         = ["dev", "prod"]
-
-  # Create new custom domains
-  create_api_domain_name = true
-  domain_names           = ["api-dev.example.com", "api-prod.example.com"]
-  domain_certificate_arn = "arn:aws:acm:..."
-  certificate_type       = "ACM"
-
-  # ... other configuration
-}
+  domain_names = {
+    "api.example.com" = { certificate_arn = "...", routing_mode = "ROUTING_RULE_THEN_BASE_PATH_MAPPING" }
+  }
+  routing_rules = {
+    beta = { domain_name = "api.example.com", priority = 10, stage = "dev", headers = [{ header = "x-version", value_glob = "beta" }] }
+  }
 ```
 
-### 3. Use Existing Custom Domain
+## Releases: Rollback and Promotion
 
-Map to existing custom domain name(s) created outside this module:
-
-```hcl
-module "api_gateway" {
-  source = "github.com/adamwshero/terraform-aws-api-gateway"
-
-  api_name            = "my-api"
-  openapi_definition  = file("openapi.yaml")
-  stage_names         = ["dev", "prod"]
-
-  # Use existing custom domains
-  create_api_domain_name = false
-  domain_names           = ["existing-api-dev.example.com", "existing-api-prod.example.com"]
-  domain_base_path       = "/v1"
-
-  # ... other configuration
-}
-```
-
-## Releases: Rollback and Promotion (1.6.0+)
-
-By default each stage gets a new deployment on every apply (or, with `redeploy_on_every_apply = false`, whenever the API changes) and the previous deployment is deleted, so there is nothing to roll back to. With `releases`, each name you list becomes a deployment that is kept until you remove the name:
+By default the API has one deployment, replaced whenever the API changes, so there is nothing to roll back to. With `releases`, each name you list becomes a deployment that is kept until you remove the name, and each stage names the release it serves:
 
 ```hcl
   releases = ["2026-12-01", "2026-12-12"]
-  stage_releases = {
-    dev  = "2026-12-12"
-    prod = "2026-12-01"
+  stages = {
+    dev  = { release = "2026-12-12" }
+    prod = { release = "2026-12-01" }
   }
 ```
 
 - To release, change the API and add a new name in the same apply. A release is a snapshot of the API taken when its name is added, so changing `openapi_definition` without adding a name changes nothing that the stages serve.
-- To promote, point the next stage at the release the previous stage tested (`prod = "2026-12-12"`). Nothing is redeployed.
+- To promote, point the next stage at the release the previous stage tested (`prod = { release = "2026-12-12" }`). Nothing is redeployed.
 - To roll back, point a stage at an older release. Nothing is redeployed.
 - To retire a release, remove its name. Stages that served it can be moved to another release in the same apply.
-- For a canary of a new release, set `enable_canary = true` and `canary_release`: that share of each stage's requests (`percent_traffic`) goes to the named release.
-- Every stage must be listed in `stage_releases`. A missing stage, or a name that is not in `releases`, fails the plan with "Invalid index".
-- `redeploy_on_every_apply` and `redeployment_triggers` are ignored while `releases` is set. Setting `releases = []` goes back to one deployment per stage.
+- For a canary of a new release, set `canary = { percent_traffic = 10, release = "2026-12-12" }` on a stage: that share of its requests goes to the named release.
+- Every stage must name a release that is in `releases`; the plan fails otherwise.
+- `redeploy_on_every_apply` and `redeployment_triggers` are ignored while `releases` is set. Setting `releases = []` goes back to one deployment for the API.
 
 What a release does and does not capture:
 
 - It captures the API definition and the resource policy as they are when it is created. Rolling back also rolls back the policy, and a policy change (for example blocking a caller) only takes effect for stages that serve a release created after the change.
 - It does not capture stage settings (stage variables, cache, logging, method settings, throttling), WAF, API keys or usage plans. Those stay as they are when a stage moves between releases.
 - Releases live in AWS, not in your code. If the Terraform state is lost or the REST API is recreated, every listed release is rebuilt from the current `openapi_definition`.
+
+## AI Agents (Amazon Bedrock AgentCore)
+
+A stage with an `mcp_target` becomes a target of an existing AgentCore gateway. AgentCore reads the stage's OpenAPI export and offers the operations selected by `tool_filters` to AI agents as MCP tools, named after their `operationId`:
+
+```hcl
+  stages = {
+    prod = {
+      mcp_target = {
+        gateway_identifier = aws_bedrockagentcore_gateway.this.gateway_id
+        tool_filters       = [{ path = "/orders", methods = ["GET", "POST"] }]
+        outbound_auth      = "IAM" # or "API_KEY" (with api_key = { provider_arn = ... }) or "NONE"
+      }
+    }
+  }
+```
+
+- With `IAM`, the gateway signs its requests with its role: the API's methods need IAM authorization and the role needs `execute-api:Invoke` on the stage.
+- The API must be `REGIONAL` or `EDGE` (not `PRIVATE`), in the same account and region as the gateway, with its default `execute-api` endpoint on. Methods behind a Cognito or Lambda authorizer cannot be called by the gateway, and proxy resources (`{proxy+}`) are not supported.
+- Every operation needs an `operationId`, or a `tool_overrides` entry with a name.
+- AgentCore reads the stage when the target is created or updated. See [examples/terraform/agentcore](examples/terraform/agentcore), which also creates the gateway and its role.
+
+## Logging
+
+- Access logs: set `access_log_format`. The module creates a log group (`log_group_name`, `log_group_retention_in_days`, `log_group_kms_key`) and every stage logs to it.
+- Execution logs: set `logging_level` (`ERROR` or `INFO`) in a stage's `method_settings`. API Gateway writes them to its own log group, `API-Gateway-Execution-Logs_<api id>/<stage>`.
+- To send a stage's execution logs to your own destination instead (CloudWatch Logs, S3 or Firehose, with events up to 1 MB), create an `aws_cloudwatch_log_delivery_destination` and list its ARN in the stage's `execution_log_destination_arns`.
+- Both need the region's API Gateway logging role (see Assumptions).
 
 ## Upcoming/Recent Improvements
 
@@ -226,30 +219,26 @@ Examples live in [examples/terraform](examples/terraform) (root configurations y
 | Example | Terraform | Terragrunt | What it shows |
 |---|---|---|---|
 | basic | [terraform/basic](examples/terraform/basic) | [terragrunt/basic](examples/terragrunt/basic) | One stage, no custom domain. The smallest working setup. |
-| complete | [terraform/complete](examples/terraform/complete) | [terragrunt/complete](examples/terragrunt/complete) | Two stages, method settings, usage plan and API key, model, resource policy, WAF, X-Ray, access logging; custom domains and canary as options. |
-| private | [terraform/private](examples/terraform/private) | [terragrunt/private](examples/terragrunt/private) | A `PRIVATE` API that only accepts requests through one VPC endpoint. |
-| releases (1.6.0+) | [terraform/releases](examples/terraform/releases) | [terragrunt/releases](examples/terragrunt/releases) | Named releases: release to dev, promote to prod, roll back. |
+| complete | [terraform/complete](examples/terraform/complete) | [terragrunt/complete](examples/terragrunt/complete) | Two stages with their own settings, usage plan and API key, model, resource policy, WAF on prod, X-Ray, dual-stack; logging (with execution log delivery), a custom domain with a routing rule, and the canary as options. |
+| private | [terraform/private](examples/terraform/private) | [terragrunt/private](examples/terragrunt/private) | A `PRIVATE` API that only accepts requests through one VPC endpoint, with an optional private custom domain. |
+| releases | [terraform/releases](examples/terraform/releases) | [terragrunt/releases](examples/terragrunt/releases) | Named releases: release to dev, promote to prod, roll back. |
+| agentcore | [terraform/agentcore](examples/terraform/agentcore) | [terragrunt/agentcore](examples/terragrunt/agentcore) | The prod stage as MCP tools of an Amazon Bedrock AgentCore gateway. |
 
 ### Terraform
 
 ```hcl
 module "api_gateway" {
   source  = "adamwshero/api-gateway/aws"
-  version = "~> 1.5"
+  version = "~> 2.0"
 
   api_name           = "my-api"
   endpoint_type      = "REGIONAL"
   openapi_definition = file("${path.module}/openapi.yaml")
 
-  redeploy_on_every_apply = false
-  stage_names             = ["dev"]
-  cache_cluster_enabled   = false
-
-  log_group_name      = "/aws/apigateway/my-api"
-  access_log_format   = jsonencode({ requestId = "$context.requestId", status = "$context.status" })
-  cloudwatch_role_arn = "arn:aws:iam::111111111111:role/apigateway-cloudwatch"
-
-  create_rest_api_policy = false
+  stages = {
+    dev  = { variables = { backend = "dev.internal.example.com" } }
+    prod = { variables = { backend = "internal.example.com" }, xray_tracing_enabled = true }
+  }
 }
 ```
 
@@ -261,31 +250,31 @@ include "root" {
 }
 
 terraform {
-  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.6.0"
+  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=2.0.0"
 }
 
 inputs = {
   api_name           = "my-api"
   endpoint_type      = "REGIONAL"
   openapi_definition = file("${get_terragrunt_dir()}/openapi.yaml")
-  stage_names        = ["dev"]
+  stages             = { dev = {} }
   # ...the same inputs as the Terraform example
 }
 ```
 
-Where no SSH key is set up for GitHub (for example on some CI runners), use `git::https://github.com/adamwshero/terraform-aws-api-gateway.git//.?ref=1.6.0` instead. Terragrunt 1.x runs OpenTofu (`tofu`) by default. To run Terraform, set `TG_TF_PATH=terraform` or pass `--tf-path terraform`. Older layouts with an `include` block without a label and a root `terragrunt.hcl` still work, but Terragrunt warns about both.
+Where no SSH key is set up for GitHub (for example on some CI runners), use `git::https://github.com/adamwshero/terraform-aws-api-gateway.git//.?ref=2.0.0` instead. Terragrunt 1.x runs OpenTofu (`tofu`) by default. To run Terraform, set `TG_TF_PATH=terraform` or pass `--tf-path terraform`. Older layouts with an `include` block without a label and a root `terragrunt.hcl` still work, but Terragrunt warns about both.
 
 ## Tested Versions
 
-The module sets only minimum versions (and, in 1.5.x, a maximum below AWS provider 6.0). Pin exact versions in your own configuration and lock file.
+The module sets only minimum versions: Terraform 1.7 (for `removed` blocks) and AWS provider 6.53.0 (the first release with every argument the module sets). Pin exact versions in your own configuration and lock file.
 
 | Tool | Versions | How |
 |---|---|---|
-| Terraform | 1.17.3 | Unit tests, and applies in an AWS account of the Terraform examples and the custom domain, WAF, API key and PRIVATE cases |
-| Terraform | 1.5.7, 1.6.6, 1.10.5 | CI: `terraform init` and `validate` of the whole repository as a root module, as Terragrunt runs it |
-| Terraform | 0.13.1 | CI: `validate` on the oldest version `required_version` allows |
-| AWS provider | 5.75.0, 5.100.0 | CI on every pull request; applies in an AWS account on both |
-| Terragrunt | 1.2.4 | `plan` of every Terragrunt example with Terraform 1.17.3 (and of the earlier single example with 1.7.0), through `TG_TF_PATH`; CI runs `terragrunt hcl fmt --check` and `hcl validate` |
+| Terraform | 1.17.3 | Unit tests; applies in an AWS account: upgrades from 1.6.0 of seven APIs (custom domains, WAF, API keys, releases, `PRIVATE`), and fresh installs of the examples |
+| Terraform | 1.7.5, 1.10.5 | CI: `terraform init` and `validate` of the whole repository as a root module, as Terragrunt runs it |
+| Terraform | 1.7.5 | CI: `validate` on the oldest version `required_version` allows, with AWS provider 6.53.0 |
+| AWS provider | 6.53.0, 6.75.0 | CI on every pull request, and the newest release every week; applies in an AWS account on 6.75.0 |
+| Terragrunt | 1.2.4 | CI: `terragrunt hcl fmt --check` and `hcl validate` of every Terragrunt example |
 
 ## Supporting Articles & Documentation
 
@@ -307,14 +296,14 @@ The module sets only minimum versions (and, in 1.5.x, a maximum below AWS provid
 
 | Name | Version |
 | ---- | ------- |
-| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 0.13.1 |
-| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 5.75.0, < 6.0.0 |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.7.0 |
+| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 6.53.0 |
 
 ## Providers
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 5.75.0, < 6.0.0 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.75.0 |
 
 ## Modules
 
@@ -324,26 +313,25 @@ No modules.
 
 | Name | Type |
 | ---- | ---- |
-| [aws_api_gateway_account.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_account) | resource |
+| [aws_api_gateway_account.settings](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_account) | resource |
 | [aws_api_gateway_api_key.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_api_key) | resource |
-| [aws_api_gateway_base_path_mapping.edge_acm](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_base_path_mapping) | resource |
-| [aws_api_gateway_base_path_mapping.edge_iam](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_base_path_mapping) | resource |
-| [aws_api_gateway_base_path_mapping.existing](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_base_path_mapping) | resource |
-| [aws_api_gateway_base_path_mapping.regional_acm](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_base_path_mapping) | resource |
-| [aws_api_gateway_base_path_mapping.regional_iam](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_base_path_mapping) | resource |
+| [aws_api_gateway_base_path_mapping.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_base_path_mapping) | resource |
 | [aws_api_gateway_deployment.release](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_deployment) | resource |
 | [aws_api_gateway_deployment.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_deployment) | resource |
-| [aws_api_gateway_domain_name.edge_acm](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_domain_name) | resource |
-| [aws_api_gateway_domain_name.edge_iam](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_domain_name) | resource |
-| [aws_api_gateway_domain_name.regional_acm](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_domain_name) | resource |
-| [aws_api_gateway_domain_name.regional_iam](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_domain_name) | resource |
+| [aws_api_gateway_domain_name.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_domain_name) | resource |
+| [aws_api_gateway_domain_name_access_association.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_domain_name_access_association) | resource |
 | [aws_api_gateway_method_settings.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_method_settings) | resource |
 | [aws_api_gateway_model.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_model) | resource |
 | [aws_api_gateway_rest_api.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_rest_api) | resource |
-| [aws_api_gateway_rest_api_policy.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_rest_api_policy) | resource |
+| [aws_api_gateway_rest_api_policy.api](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_rest_api_policy) | resource |
 | [aws_api_gateway_stage.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_stage) | resource |
 | [aws_api_gateway_usage_plan.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_usage_plan) | resource |
 | [aws_api_gateway_usage_plan_key.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/api_gateway_usage_plan_key) | resource |
+| [aws_apigatewayv2_api_mapping.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/apigatewayv2_api_mapping) | resource |
+| [aws_apigatewayv2_routing_rule.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/apigatewayv2_routing_rule) | resource |
+| [aws_bedrockagentcore_gateway_target.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/bedrockagentcore_gateway_target) | resource |
+| [aws_cloudwatch_log_delivery.execution_logs](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_delivery) | resource |
+| [aws_cloudwatch_log_delivery_source.execution_logs](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_delivery_source) | resource |
 | [aws_cloudwatch_log_group.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_group) | resource |
 | [aws_wafv2_web_acl_association.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafv2_web_acl_association) | resource |
 
@@ -351,85 +339,57 @@ No modules.
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
-| <a name="input_access_log_format"></a> [access\_log\_format](#input\_access\_log\_format) | (Required) Formatting and values recorded in the logs. For more information on configuring the log format rules visit the AWS documentation | `string` | n/a | yes |
-| <a name="input_api_key_description"></a> [api\_key\_description](#input\_api\_key\_description) | (Optional) API key description. Defaults to `Managed by Terraform`. | `string` | `null` | no |
-| <a name="input_api_key_name"></a> [api\_key\_name](#input\_api\_key\_name) | (Required) Name of the API key. | `string` | `null` | no |
-| <a name="input_api_keys"></a> [api\_keys](#input\_api\_keys) | Map of objects that define the usage plan to be created. | <pre>list(<br/>    object({<br/>      name       = string<br/>      key_type   = string<br/>      usage_plan = string<br/>    })<br/>  )</pre> | <pre>[<br/>  {<br/>    "key_type": null,<br/>    "name": null,<br/>    "usage_plan": null<br/>  }<br/>]</pre> | no |
-| <a name="input_api_name"></a> [api\_name](#input\_api\_name) | (Required) Name of the REST API. If importing an OpenAPI specification via the `body` argument, this corresponds to the `info.title` field. If the argument value is different than the OpenAPI value, the argument value will override the OpenAPI value. | `string` | `null` | no |
-| <a name="input_burst_limit"></a> [burst\_limit](#input\_burst\_limit) | (Optional) - The API request burst limit, the maximum rate limit over a time ranging from one to a few seconds, depending upon whether the underlying token bucket is at its full capacity. | `number` | `5` | no |
-| <a name="input_cache_cluster_enabled"></a> [cache\_cluster\_enabled](#input\_cache\_cluster\_enabled) | (Optional) Whether a cache cluster is enabled for the stage. | `bool` | `true` | no |
-| <a name="input_cache_cluster_size"></a> [cache\_cluster\_size](#input\_cache\_cluster\_size) | (Optional) Size of the cache cluster for the stage, if enabled. Allowed values include `0.5`, `1.6`, `6.1`, `13.5`, `28.4`, `58.2`, `118` and `237`. | `number` | `0.5` | no |
-| <a name="input_cache_data_encrypted"></a> [cache\_data\_encrypted](#input\_cache\_data\_encrypted) | (Optional) Whether the cached responses are encrypted. | `bool` | `false` | no |
-| <a name="input_cache_ttl_in_seconds"></a> [cache\_ttl\_in\_seconds](#input\_cache\_ttl\_in\_seconds) | (Optional) Time to live (TTL), in seconds, for cached responses. The higher the TTL, the longer the response will be cached. | `number` | `300` | no |
-| <a name="input_caching_enabled"></a> [caching\_enabled](#input\_caching\_enabled) | (Optional) Whether responses should be cached and returned for requests. A cache cluster must be enabled on the stage for responses to be cached. | `bool` | `true` | no |
-| <a name="input_canary_release"></a> [canary\_release](#input\_canary\_release) | (Optional) With `releases` and `enable_canary` set, the release that the canary share of requests (`percent_traffic`) is sent to. Without it the canary uses the same deployment as the stage. | `string` | `null` | no |
-| <a name="input_certificate_type"></a> [certificate\_type](#input\_certificate\_type) | This resource currently only supports managing a single value. Valid values: `ACM` or `IAM`. If unspecified, defaults to `acm`. `IAM` (uploading the certificate body and key) only works with `EDGE` endpoints; AWS rejects it for `REGIONAL` ("Uploading certificates is not supported for REGIONAL"), so use `ACM` there. | `string` | `"ACM"` | no |
-| <a name="input_client_certificate_id"></a> [client\_certificate\_id](#input\_client\_certificate\_id) | (Optional) Identifier of a client certificate for the stage. | `string` | `null` | no |
-| <a name="input_client_name"></a> [client\_name](#input\_client\_name) | client name to use this api. | `string` | `null` | no |
-| <a name="input_cloudwatch_role_arn"></a> [cloudwatch\_role\_arn](#input\_cloudwatch\_role\_arn) | (Required) for the `api_gateway_account` resource. | `string` | `null` | no |
-| <a name="input_create_api_domain_name"></a> [create\_api\_domain\_name](#input\_create\_api\_domain\_name) | Whether to create API domain name resource. | `bool` | `false` | no |
-| <a name="input_create_rest_api_policy"></a> [create\_rest\_api\_policy](#input\_create\_rest\_api\_policy) | Enables creation of the resource policy for a given API. | `bool` | `true` | no |
-| <a name="input_create_usage_plan"></a> [create\_usage\_plan](#input\_create\_usage\_plan) | Allows creation of a usage plan. (Requires `var.enable_api_key = true`) | `bool` | `false` | no |
-| <a name="input_data_trace_enabled"></a> [data\_trace\_enabled](#input\_data\_trace\_enabled) | (Optional) Whether data trace logging is enabled for this method, which effects the log entries pushed to Amazon CloudWatch Logs. | `bool` | `false` | no |
+| <a name="input_access_log_format"></a> [access\_log\_format](#input\_access\_log\_format) | (Optional) Format of the access log records, for example a JSON object of `$context` variables. When set, a CloudWatch log group is created and every stage logs to it. | `string` | `null` | no |
+| <a name="input_api_key_source"></a> [api\_key\_source](#input\_api\_key\_source) | (Optional) Where API keys are read from: `HEADER` (the `x-api-key` header, the AWS default) or `AUTHORIZER` (a Lambda authorizer's `usageIdentifierKey`). | `string` | `null` | no |
+| <a name="input_api_keys"></a> [api\_keys](#input\_api\_keys) | (Optional) API keys to create. `usage_plan` names the usage plan the key is added to. Leave `value` out to let AWS generate the key. | <pre>list(object({<br/>    name        = string<br/>    usage_plan  = optional(string)<br/>    key_type    = optional(string, "API_KEY")<br/>    description = optional(string)<br/>    enabled     = optional(bool, true)<br/>    value       = optional(string)<br/>    customer_id = optional(string)<br/>    tags        = optional(map(string), {})<br/>  }))</pre> | `[]` | no |
+| <a name="input_api_name"></a> [api\_name](#input\_api\_name) | (Required) Name of the REST API. If importing an OpenAPI specification via the `body` argument, this corresponds to the `info.title` field. If the argument value is different than the OpenAPI value, the argument value will override the OpenAPI value. | `string` | n/a | yes |
+| <a name="input_binary_media_types"></a> [binary\_media\_types](#input\_binary\_media\_types) | (Optional) Binary media types the API supports, for example `["image/png", "application/octet-stream"]`. Overrides `x-amazon-apigateway-binary-media-types` in the OpenAPI definition. | `list(string)` | `null` | no |
+| <a name="input_client_name"></a> [client\_name](#input\_client\_name) | (Optional) Client name appended to every usage plan description ("<description> for <client\_name>."). | `string` | `null` | no |
+| <a name="input_cloudwatch_role_arn"></a> [cloudwatch\_role\_arn](#input\_cloudwatch\_role\_arn) | (Optional) IAM role API Gateway uses to write execution logs to CloudWatch. Used only with `manage_account_settings = true`. | `string` | `null` | no |
 | <a name="input_description"></a> [description](#input\_description) | (Optional) Description of the REST API. If importing an OpenAPI specification via the `body` argument, this corresponds to the `info.description` field. If the argument value is provided and is different than the OpenAPI value, the argument value will override the OpenAPI value. | `string` | `null` | no |
-| <a name="input_documentation_version"></a> [documentation\_version](#input\_documentation\_version) | (Optional) Version of the associated API documentation. | `string` | `null` | no |
-| <a name="input_domain_base_path"></a> [domain\_base\_path](#input\_domain\_base\_path) | (Optional) Path segment that must be prepended to the path when accessing the API via this mapping, for example `v1`. With `/` (the default) or an empty string, the API is exposed at the root of the given domain. Leading and trailing slashes are removed; API Gateway REST APIs do not allow a slash inside a base path. | `string` | `"/"` | no |
-| <a name="input_domain_certificate_arn"></a> [domain\_certificate\_arn](#input\_domain\_certificate\_arn) | The ARN of an AWS-managed certificate that will be used by the endpoint for the domain name. | `string` | `null` | no |
-| <a name="input_domain_certificate_name"></a> [domain\_certificate\_name](#input\_domain\_certificate\_name) | Unique name to use when registering this certificate as an IAM server certificate. Conflicts with certificate\_arn, regional\_certificate\_arn, and regional\_certificate\_name. Required if certificate\_arn is not set. | `string` | `null` | no |
-| <a name="input_domain_names"></a> [domain\_names](#input\_domain\_names) | Fully-qualified domain name(s) to register. The domain names to use for API Gateway - will use the index of stage\_names to select the domain name.<br/><br/>Usage modes:<br/>- Set to null or [] to skip custom domain configuration (use default AWS endpoint)<br/>- Provide list of domain names when create\_api\_domain\_name = true to create new custom domains<br/>- Provide list of domain names when create\_api\_domain\_name = false to use existing custom domains | `list(string)` | `null` | no |
-| <a name="input_enable_api_key"></a> [enable\_api\_key](#input\_enable\_api\_key) | (Optional) Whether the API key can be used by callers. Defaults to `false`. | `bool` | `false` | no |
-| <a name="input_enable_canary"></a> [enable\_canary](#input\_enable\_canary) | (Optional) Whether to use the values supplied for the canary and stage\_variable\_overrides or not. | `bool` | `false` | no |
-| <a name="input_enable_waf"></a> [enable\_waf](#input\_enable\_waf) | Enables associating existing WAF ACL to all stages. | `bool` | `false` | no |
-| <a name="input_endpoint_type"></a> [endpoint\_type](#input\_endpoint\_type) | (Required) List of endpoint types. This resource currently only supports managing a single value. Valid values: `EDGE`, `REGIONAL` or `PRIVATE`. If unspecified, defaults to `EDGE`. Must be declared as `REGIONAL` in non-Commercial partitions. If set to `PRIVATE` recommend to set put\_rest\_api\_mode = merge to not cause the endpoints and associated Route53 records to be deleted. Refer to the documentation for more information on the difference between edge-optimized and regional APIs. | `string` | `"EDGE"` | no |
-| <a name="input_iam_certificate_body"></a> [iam\_certificate\_body](#input\_iam\_certificate\_body) | Certificate issued for the domain name being registered, in PEM format. Only valid for EDGE endpoint configuration type. Conflicts with certificate\_arn, regional\_certificate\_arn, and regional\_certificate\_name | `string` | `null` | no |
-| <a name="input_iam_certificate_chain"></a> [iam\_certificate\_chain](#input\_iam\_certificate\_chain) | Certificate for the CA that issued the certificate, along with any intermediate CA certificates required to create an unbroken chain to a certificate trusted by the intended API clients. Only valid for EDGE endpoint configuration type. Conflicts with certificate\_arn, regional\_certificate\_arn, and regional\_certificate\_name. | `string` | `null` | no |
-| <a name="input_iam_certificate_private_key"></a> [iam\_certificate\_private\_key](#input\_iam\_certificate\_private\_key) | Private key associated with the domain certificate given in certificate\_body. Only valid for EDGE endpoint configuration type. Conflicts with certificate\_arn, regional\_certificate\_arn, and regional\_certificate\_name. | `string` | `null` | no |
-| <a name="input_limit"></a> [limit](#input\_limit) | (Optional) - Maximum number of requests that can be made in a given time period. | `number` | `20` | no |
-| <a name="input_log_group_kms_key"></a> [log\_group\_kms\_key](#input\_log\_group\_kms\_key) | (Optional) The ARN of the KMS Key to use when encrypting log data. Please note, after the AWS KMS CMK is disassociated from the log group, AWS CloudWatch Logs stops encrypting newly ingested data for the log group. All previously ingested data remains encrypted, and AWS CloudWatch Logs requires permissions for the CMK whenever the encrypted data is requested. | `string` | `null` | no |
-| <a name="input_log_group_name"></a> [log\_group\_name](#input\_log\_group\_name) | (Optional, Forces new resource) The name of the log group. If omitted, Terraform will assign a random, unique name. | `string` | `null` | no |
-| <a name="input_log_group_retention_in_days"></a> [log\_group\_retention\_in\_days](#input\_log\_group\_retention\_in\_days) | (Optional) Specifies the number of days you want to retain log events in the specified log group. Possible values are: 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1827, 3653, and 0. If you select 0, the events in the log group are always retained and never expire. | `string` | `7` | no |
-| <a name="input_logging_level"></a> [logging\_level](#input\_logging\_level) | (Optional) Logging level for this method, which effects the log entries pushed to Amazon CloudWatch Logs. The available levels are OFF, ERROR, and INFO. | `string` | `"INFO"` | no |
-| <a name="input_method_settings"></a> [method\_settings](#input\_method\_settings) | Stage method settings | `any` | `{}` | no |
-| <a name="input_metrics_enabled"></a> [metrics\_enabled](#input\_metrics\_enabled) | (Optional) Whether Amazon CloudWatch metrics are enabled for this method. | `string` | `true` | no |
-| <a name="input_models"></a> [models](#input\_models) | (Optional) Models to create, keyed by model name. Each value takes `content_type` (for example `application/json`), `schema` (a JSON schema string) and an optional `description`. | `any` | `{}` | no |
-| <a name="input_mutual_tls_authentication"></a> [mutual\_tls\_authentication](#input\_mutual\_tls\_authentication) | An Amazon S3 URL that specifies the truststore for mutual TLS authentication as well as version, keyed at uri and version | `map(string)` | `{}` | no |
-| <a name="input_offset"></a> [offset](#input\_offset) | (Optional) - Number of requests subtracted from the given limit in the initial time period. | `number` | `2` | no |
+| <a name="input_disable_execute_api_endpoint"></a> [disable\_execute\_api\_endpoint](#input\_disable\_execute\_api\_endpoint) | (Optional) Turn off the default `execute-api` endpoint so the API can only be called through a custom domain. Must stay off for an AgentCore `mcp_target`. | `bool` | `null` | no |
+| <a name="input_domain_names"></a> [domain\_names](#input\_domain\_names) | (Optional) Custom domain names to create, keyed by domain name. Map stages to them with `domain_mappings` in `stages`. Each value takes:<br/>- `endpoint_type`: `REGIONAL`, `EDGE` or `PRIVATE` (defaults to `endpoint_type` of the API)<br/>- `certificate_arn`: ACM certificate (for `EDGE`, in us-east-1), or for `EDGE` only an IAM certificate given as `certificate_name`, `certificate_body`, `certificate_chain` and `certificate_private_key`<br/>- `security_policy`, `endpoint_access_mode`, `ip_address_type`, `mutual_tls_authentication` (`truststore_uri`, `truststore_version`), `ownership_verification_certificate_arn`<br/>- `routing_mode`: `BASE_PATH_MAPPING_ONLY`, `ROUTING_RULE_THEN_BASE_PATH_MAPPING` or `ROUTING_RULE_ONLY` (see `routing_rules`)<br/>- `PRIVATE` domains: `policy` (who can call the domain) and `vpc_endpoint_ids` (VPC endpoints to associate)<br/>- `tags` | <pre>map(object({<br/>    endpoint_type                          = optional(string)<br/>    certificate_arn                        = optional(string)<br/>    certificate_name                       = optional(string)<br/>    certificate_body                       = optional(string)<br/>    certificate_chain                      = optional(string)<br/>    certificate_private_key                = optional(string)<br/>    security_policy                        = optional(string)<br/>    endpoint_access_mode                   = optional(string)<br/>    ip_address_type                        = optional(string)<br/>    ownership_verification_certificate_arn = optional(string)<br/>    mutual_tls_authentication = optional(object({<br/>      truststore_uri     = string<br/>      truststore_version = optional(string)<br/>    }))<br/>    routing_mode     = optional(string)<br/>    policy           = optional(string)<br/>    vpc_endpoint_ids = optional(list(string), [])<br/>    tags             = optional(map(string), {})<br/>  }))</pre> | `{}` | no |
+| <a name="input_endpoint_access_mode"></a> [endpoint\_access\_mode](#input\_endpoint\_access\_mode) | (Optional) Endpoint access mode for an enhanced `security_policy`: `BASIC` or `STRICT`. | `string` | `null` | no |
+| <a name="input_endpoint_type"></a> [endpoint\_type](#input\_endpoint\_type) | (Optional) Endpoint type of the REST API: `EDGE`, `REGIONAL` or `PRIVATE`. Must be `REGIONAL` in non-Commercial partitions. For `PRIVATE`, consider `put_rest_api_mode = "merge"` so the endpoints and their Route 53 records are not deleted. | `string` | `"EDGE"` | no |
+| <a name="input_fail_on_warnings"></a> [fail\_on\_warnings](#input\_fail\_on\_warnings) | (Optional) Fail the import of the OpenAPI definition when it has warnings. | `bool` | `null` | no |
+| <a name="input_ip_address_type"></a> [ip\_address\_type](#input\_ip\_address\_type) | (Optional) IP address types that can call the API: `ipv4` or `dualstack` (IPv4 and IPv6). AWS defaults to `ipv4`. | `string` | `null` | no |
+| <a name="input_log_group_kms_key"></a> [log\_group\_kms\_key](#input\_log\_group\_kms\_key) | (Optional) ARN of the KMS key used to encrypt the access logs. | `string` | `null` | no |
+| <a name="input_log_group_name"></a> [log\_group\_name](#input\_log\_group\_name) | (Optional, Forces new resource) Name of the access log group. If omitted, Terraform assigns a random, unique name. | `string` | `null` | no |
+| <a name="input_log_group_retention_in_days"></a> [log\_group\_retention\_in\_days](#input\_log\_group\_retention\_in\_days) | (Optional) Days to keep access log events: 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653, or 0 to keep them forever. | `number` | `7` | no |
+| <a name="input_manage_account_settings"></a> [manage\_account\_settings](#input\_manage\_account\_settings) | (Optional) Set the region's API Gateway account setting (the CloudWatch logging role used for execution logs) to `cloudwatch_role_arn`. It is one setting per region, shared by every API there. With AWS provider 6.x, destroying it resets the region's role, so turn this on in one place only. | `bool` | `false` | no |
+| <a name="input_minimum_compression_size"></a> [minimum\_compression\_size](#input\_minimum\_compression\_size) | (Optional) Minimum response size in bytes (0 to 10485760) to compress responses. `-1` turns off compression that was turned on before. | `number` | `null` | no |
+| <a name="input_models"></a> [models](#input\_models) | (Optional) Models to create, keyed by model name. Each value takes `content_type` (for example `application/json`), `schema` (a JSON schema string) and an optional `description`. | <pre>map(object({<br/>    content_type = string<br/>    schema       = string<br/>    description  = optional(string)<br/>  }))</pre> | `{}` | no |
 | <a name="input_openapi_definition"></a> [openapi\_definition](#input\_openapi\_definition) | (Required) YAML formatted definition file using OpenAPI 3.x specification. This definition contains all API configuration inputs. Any inputs used in Terraform will override inputs in the definition. | `string` | n/a | yes |
-| <a name="input_percent_traffic"></a> [percent\_traffic](#input\_percent\_traffic) | (Optional) Percent 0.0 - 100.0 of traffic to divert to the canary deployment. | `number` | `null` | no |
-| <a name="input_period"></a> [period](#input\_period) | (Optional) - Time period in which the limit applies. Valid values are `DAY`, `WEEK` or `MONTH`. | `string` | `"WEEK"` | no |
-| <a name="input_put_rest_api_mode"></a> [put\_rest\_api\_mode](#input\_put\_rest\_api\_mode) | (Optional) Mode of the PutRestApi operation when importing an OpenAPI specification via the body argument (create or update operation). Valid values are merge and overwrite. If unspecificed, defaults to overwrite (for backwards compatibility). This corresponds to the x-amazon-apigateway-put-integration-method extension. If the argument value is provided and is different than the OpenAPI value, the argument value will override the OpenAPI value. | `string` | `"overwrite"` | no |
-| <a name="input_rate_limit"></a> [rate\_limit](#input\_rate\_limit) | (Optional) - The API request steady-state rate limit. | `number` | `10` | no |
-| <a name="input_redeploy_on_every_apply"></a> [redeploy\_on\_every\_apply](#input\_redeploy\_on\_every\_apply) | (Optional) Create a new deployment on every apply, as in 1.4.x. Set to `false` to create one only when `openapi_definition`, `put_rest_api_mode`, `rest_api_policy`, `models` or `redeployment_triggers` change, so a plan with no changes is clean. The default will become `false` in 2.0.0. | `bool` | `true` | no |
-| <a name="input_redeployment_triggers"></a> [redeployment\_triggers](#input\_redeployment\_triggers) | (Optional) Extra values that force a new deployment when they change, for API changes made outside this module. Only used when `redeploy_on_every_apply` is `false`. | `map(string)` | `{}` | no |
-| <a name="input_releases"></a> [releases](#input\_releases) | (Optional) Names of releases to keep, for example `["2026-12-01", "2026-12-12"]`. Each name creates one deployment: a snapshot of the API taken when the name is added, kept until the name is removed. When set, every stage must be listed in `stage_releases`, nothing is deployed until a new name is added, and `redeploy_on_every_apply` and `redeployment_triggers` are ignored. | `list(string)` | `[]` | no |
-| <a name="input_require_authorization_for_cache_control"></a> [require\_authorization\_for\_cache\_control](#input\_require\_authorization\_for\_cache\_control) | (Optional) Whether authorization is required for a cache invalidation request. | `bool` | `true` | no |
-| <a name="input_rest_api_policy"></a> [rest\_api\_policy](#input\_rest\_api\_policy) | (Required) JSON formatted policy document that controls access to the API Gateway. For more information about building AWS IAM policy documents with Terraform, see the AWS IAM Policy Document Guide | `string` | `""` | no |
-| <a name="input_stage_description"></a> [stage\_description](#input\_stage\_description) | (Optional) Description of the stage. | `string` | `null` | no |
-| <a name="input_stage_names"></a> [stage\_names](#input\_stage\_names) | (Required) Name of the stage(s). | `list(string)` | `null` | no |
-| <a name="input_stage_releases"></a> [stage\_releases](#input\_stage\_releases) | (Optional) The release each stage serves when `releases` is set, for example `{ dev = "2026-12-12", prod = "2026-12-01" }`. Point a stage at an older release to roll back, or at the release another stage tested to promote it. | `map(string)` | `{}` | no |
-| <a name="input_stage_variable_overrides"></a> [stage\_variable\_overrides](#input\_stage\_variable\_overrides) | (Optional) Map of overridden stage variables (including new variables) for the canary deployment. | `any` | `{}` | no |
-| <a name="input_stage_variables"></a> [stage\_variables](#input\_stage\_variables) | (Optional) Map that defines the stage variables. | `any` | `{}` | no |
-| <a name="input_tags"></a> [tags](#input\_tags) | A map of tags to assign to resources. | `map(string)` | `{}` | no |
-| <a name="input_throttling_burst_limit"></a> [throttling\_burst\_limit](#input\_throttling\_burst\_limit) | (Optional) Throttling burst limit. Default: -1 (throttling disabled). | `number` | `-1` | no |
-| <a name="input_throttling_rate_limit"></a> [throttling\_rate\_limit](#input\_throttling\_rate\_limit) | (Optional) Throttling rate limit. Default: -1 (throttling disabled). | `number` | `-1` | no |
-| <a name="input_unauthorized_cache_control_header_strategy"></a> [unauthorized\_cache\_control\_header\_strategy](#input\_unauthorized\_cache\_control\_header\_strategy) | (Optional) How to handle unauthorized requests for cache invalidation. The available values are `FAIL_WITH_403`, `SUCCEED_WITH_RESPONSE_HEADER`, `SUCCEED_WITHOUT_RESPONSE_HEADER`. | `string` | `"SUCCEED_WITH_RESPONSE_HEADER"` | no |
-| <a name="input_usage_plans"></a> [usage\_plans](#input\_usage\_plans) | Map of objects that define the usage plan to be created. | <pre>list(<br/>    object({<br/>      name         = string<br/>      description  = string<br/>      burst_limit  = number<br/>      rate_limit   = number<br/>      quota_limit  = number<br/>      quota_offset = number<br/>      quota_period = string<br/>      stages       = list(string)<br/>    })<br/>  )</pre> | <pre>[<br/>  {<br/>    "burst_limit": null,<br/>    "description": null,<br/>    "name": null,<br/>    "quota_limit": null,<br/>    "quota_offset": null,<br/>    "quota_period": null,<br/>    "rate_limit": null,<br/>    "stages": [<br/>      null<br/>    ]<br/>  }<br/>]</pre> | no |
-| <a name="input_use_stage_cache"></a> [use\_stage\_cache](#input\_use\_stage\_cache) | (Optional) Whether the canary deployment uses the stage cache. Defaults to false. | `bool` | `false` | no |
-| <a name="input_waf_acl"></a> [waf\_acl](#input\_waf\_acl) | (Required) The ID of the WAF Regional WebACL to create an association. | `string` | `null` | no |
-| <a name="input_xray_tracing_enabled"></a> [xray\_tracing\_enabled](#input\_xray\_tracing\_enabled) | (Optional) Whether active tracing with X-ray is enabled. Defaults to false. | `bool` | `false` | no |
+| <a name="input_parameters"></a> [parameters](#input\_parameters) | (Optional) Import parameters for the OpenAPI definition, for example `{ ignore = "documentation" }` or `{ basepath = "prepend" }`. | `map(string)` | `null` | no |
+| <a name="input_put_rest_api_mode"></a> [put\_rest\_api\_mode](#input\_put\_rest\_api\_mode) | (Optional) Mode of the PutRestApi operation when importing an OpenAPI specification via the body argument (create or update operation). Valid values are `merge` and `overwrite`. If the argument value is provided and is different than the OpenAPI value, the argument value will override the OpenAPI value. | `string` | `"overwrite"` | no |
+| <a name="input_redeploy_on_every_apply"></a> [redeploy\_on\_every\_apply](#input\_redeploy\_on\_every\_apply) | (Optional) Create a new deployment on every apply, as 1.4.x did. By default a deployment is created only when `openapi_definition`, `put_rest_api_mode`, `rest_api_policy`, `models`, `binary_media_types`, `minimum_compression_size`, `api_key_source` or `redeployment_triggers` change, so a plan with no changes is clean. | `bool` | `false` | no |
+| <a name="input_redeployment_triggers"></a> [redeployment\_triggers](#input\_redeployment\_triggers) | (Optional) Extra values that force a new deployment when they change, for API changes made outside this module. Not used when `redeploy_on_every_apply` is `true`. | `map(string)` | `{}` | no |
+| <a name="input_region"></a> [region](#input\_region) | (Optional) Region to manage every resource in. Defaults to the region of the AWS provider configuration. | `string` | `null` | no |
+| <a name="input_releases"></a> [releases](#input\_releases) | (Optional) Names of releases to keep, for example `["2026-12-01", "2026-12-12"]`. Each name creates one deployment: a snapshot of the API taken when the name is added, kept until the name is removed. When set, every stage must name its `release`, nothing is deployed until a new name is added, and `redeploy_on_every_apply` and `redeployment_triggers` are ignored. | `list(string)` | `[]` | no |
+| <a name="input_rest_api_policy"></a> [rest\_api\_policy](#input\_rest\_api\_policy) | (Optional) JSON resource policy for the API. `execute-api:/...` in a `Resource` is sent as the API's full ARN. A `PRIVATE` API needs one. The module creates one policy per API. | `string` | `null` | no |
+| <a name="input_routing_rules"></a> [routing\_rules](#input\_routing\_rules) | (Optional) Routing rules for custom domains whose `routing_mode` uses them, keyed by a name of your choice. Each rule sends the requests it matches on `domain_name` to a stage of this API: `priority` (lowest first), `stage`, optional `strip_base_path`, and conditions `base_paths` (any of) and `headers` (any of `{ header, value_glob }`). A rule with both conditions needs both to match. | <pre>map(object({<br/>    domain_name     = string<br/>    priority        = number<br/>    stage           = string<br/>    strip_base_path = optional(bool, false)<br/>    base_paths      = optional(list(string), [])<br/>    headers = optional(list(object({<br/>      header     = string<br/>      value_glob = string<br/>    })), [])<br/>  }))</pre> | `{}` | no |
+| <a name="input_security_policy"></a> [security\_policy](#input\_security\_policy) | (Optional) TLS security policy of the API's default endpoint, for example `TLS_1_2` or one of the enhanced policies such as `SecurityPolicy_TLS13_1_3_2025_09`. Enhanced policies also need `endpoint_access_mode`. | `string` | `null` | no |
+| <a name="input_stages"></a> [stages](#input\_stages) | (Optional) Stages to create, keyed by stage name. Every setting is per stage and optional:<br/>- `description`, `variables` (stage variables), `documentation_version`, `xray_tracing_enabled`, `tags`<br/>- `cache_cluster_enabled` (default `false`; a cache cluster is billed by the hour) and `cache_cluster_size` (default `"0.5"`)<br/>- `client_certificate_id`: an API Gateway client certificate ID, or an ACM certificate ARN for mutual TLS to the backend<br/>- `waf`: `{ web_acl_arn = ... }`, a WAFv2 web ACL (REGIONAL scope) to associate with the stage. An object, so the web ACL can be created in the same apply.<br/>- `release`: the release (see `releases`) the stage serves<br/>- `canary`: `percent_traffic`, `stage_variable_overrides`, `use_stage_cache`, and `release` to send the canary share to another release<br/>- `method_settings`: keyed by method path (`*/*` for every method, or `<resource path>/<METHOD>`, for example `orders/GET`). Settings left out are not sent, so AWS's defaults apply. Throttling left out is `-1` (no method-level limit).<br/>- `domain_mappings`: `{ domain_name, base_path, domain_name_id }`. `base_path` `null`, `""` or `"/"` maps the API at the root of the domain; a base path with a slash inside (`"v1/orders"`) needs a REGIONAL domain. `domain_name_id` is for a PRIVATE domain created outside this module.<br/>- `execution_log_destination_arns`: CloudWatch Logs delivery destination ARNs that receive this stage's execution logs (up to 1 MB per event). Execution logging must be on (`logging_level` `ERROR` or `INFO` in `method_settings`).<br/>- `mcp_target`: expose the stage as MCP tools through an existing Amazon Bedrock AgentCore gateway. `gateway_identifier`, `tool_filters` (`path`, `methods`), optional `name`, `description`, `tool_overrides`, `outbound_auth` (`IAM` (default), `API_KEY` with `api_key`, or `NONE`), `allowed_request_headers`, `allowed_query_parameters` and `allowed_response_headers`. | <pre>map(object({<br/>    description           = optional(string)<br/>    variables             = optional(map(string), {})<br/>    cache_cluster_enabled = optional(bool, false)<br/>    cache_cluster_size    = optional(string, "0.5")<br/>    client_certificate_id = optional(string)<br/>    documentation_version = optional(string)<br/>    xray_tracing_enabled  = optional(bool, false)<br/>    tags                  = optional(map(string), {})<br/>    waf = optional(object({<br/>      web_acl_arn = string<br/>    }))<br/>    release = optional(string)<br/>    canary = optional(object({<br/>      percent_traffic          = optional(number)<br/>      stage_variable_overrides = optional(map(string), {})<br/>      use_stage_cache          = optional(bool, false)<br/>      release                  = optional(string)<br/>    }))<br/>    method_settings = optional(map(object({<br/>      metrics_enabled                            = optional(bool)<br/>      logging_level                              = optional(string)<br/>      data_trace_enabled                         = optional(bool)<br/>      throttling_burst_limit                     = optional(number, -1)<br/>      throttling_rate_limit                      = optional(number, -1)<br/>      caching_enabled                            = optional(bool)<br/>      cache_ttl_in_seconds                       = optional(number)<br/>      cache_data_encrypted                       = optional(bool)<br/>      require_authorization_for_cache_control    = optional(bool)<br/>      unauthorized_cache_control_header_strategy = optional(string)<br/>    })), {})<br/>    domain_mappings = optional(list(object({<br/>      domain_name    = string<br/>      base_path      = optional(string)<br/>      domain_name_id = optional(string)<br/>    })), [])<br/>    execution_log_destination_arns = optional(list(string), [])<br/>    mcp_target = optional(object({<br/>      gateway_identifier = string<br/>      name               = optional(string)<br/>      description        = optional(string)<br/>      tool_filters = list(object({<br/>        path    = string<br/>        methods = list(string)<br/>      }))<br/>      tool_overrides = optional(list(object({<br/>        name        = string<br/>        path        = string<br/>        method      = string<br/>        description = optional(string)<br/>      })), [])<br/>      outbound_auth = optional(string, "IAM")<br/>      api_key = optional(object({<br/>        provider_arn   = string<br/>        location       = optional(string, "HEADER")<br/>        parameter_name = optional(string, "x-api-key")<br/>        prefix         = optional(string)<br/>      }))<br/>      allowed_request_headers  = optional(list(string))<br/>      allowed_query_parameters = optional(list(string))<br/>      allowed_response_headers = optional(list(string))<br/>    }))<br/>  }))</pre> | `{}` | no |
+| <a name="input_tags"></a> [tags](#input\_tags) | A map of tags to assign to every resource that takes tags. Tags set on a stage, domain name, usage plan or API key are merged on top. | `map(string)` | `{}` | no |
+| <a name="input_usage_plans"></a> [usage\_plans](#input\_usage\_plans) | (Optional) Usage plans to create. `name` and `stages` are required; quota and throttle values are optional. `method_throttles` sets per-method limits keyed `"<stage> <resource path>/<METHOD>"`, for example `"prod /orders/GET"`. | <pre>list(object({<br/>    name         = string<br/>    description  = optional(string)<br/>    stages       = list(string)<br/>    burst_limit  = optional(number)<br/>    rate_limit   = optional(number)<br/>    quota_limit  = optional(number)<br/>    quota_offset = optional(number)<br/>    quota_period = optional(string)<br/>    method_throttles = optional(map(object({<br/>      burst_limit = optional(number)<br/>      rate_limit  = optional(number)<br/>    })), {})<br/>    product_code = optional(string)<br/>    tags         = optional(map(string), {})<br/>  }))</pre> | `[]` | no |
+| <a name="input_vpc_endpoint_ids"></a> [vpc\_endpoint\_ids](#input\_vpc\_endpoint\_ids) | (Optional) VPC endpoint IDs that may call a `PRIVATE` API by its own DNS name (also needs a resource policy that allows them). | `list(string)` | `null` | no |
 
 ## Outputs
 
 | Name | Description |
 | ---- | ----------- |
+| <a name="output_access_log_group_arn"></a> [access\_log\_group\_arn](#output\_access\_log\_group\_arn) | Arn of the access log group, or null without access\_log\_format. |
 | <a name="output_api_gateway_rest_api_arn"></a> [api\_gateway\_rest\_api\_arn](#output\_api\_gateway\_rest\_api\_arn) | Arn of the REST API. |
 | <a name="output_api_gateway_rest_api_execution_arn"></a> [api\_gateway\_rest\_api\_execution\_arn](#output\_api\_gateway\_rest\_api\_execution\_arn) | Execution Arn of the REST API. |
 | <a name="output_api_gateway_rest_api_id"></a> [api\_gateway\_rest\_api\_id](#output\_api\_gateway\_rest\_api\_id) | Id of the REST API. |
 | <a name="output_api_gateway_rest_api_name"></a> [api\_gateway\_rest\_api\_name](#output\_api\_gateway\_rest\_api\_name) | Name of the REST API. |
-| <a name="output_api_gateway_rest_api_stage_arn"></a> [api\_gateway\_rest\_api\_stage\_arn](#output\_api\_gateway\_rest\_api\_stage\_arn) | Arn of the deployed stage. |
-| <a name="output_api_gateway_rest_api_stage_execution_arn"></a> [api\_gateway\_rest\_api\_stage\_execution\_arn](#output\_api\_gateway\_rest\_api\_stage\_execution\_arn) | Execution arn of the deployed stage. |
-| <a name="output_api_gateway_rest_api_stage_id"></a> [api\_gateway\_rest\_api\_stage\_id](#output\_api\_gateway\_rest\_api\_stage\_id) | Id of the deployed stage. |
-| <a name="output_api_gateway_rest_api_stage_invoke_url"></a> [api\_gateway\_rest\_api\_stage\_invoke\_url](#output\_api\_gateway\_rest\_api\_stage\_invoke\_url) | Invoke URL of the deployed stage. |
-| <a name="output_api_gateway_rest_api_stage_web_acl"></a> [api\_gateway\_rest\_api\_stage\_web\_acl](#output\_api\_gateway\_rest\_api\_stage\_web\_acl) | WAF Access Control List for the stage. |
-| <a name="output_aws_api_gateway_domain_name"></a> [aws\_api\_gateway\_domain\_name](#output\_aws\_api\_gateway\_domain\_name) | API Gateway domain name. |
+| <a name="output_api_gateway_rest_api_root_resource_id"></a> [api\_gateway\_rest\_api\_root\_resource\_id](#output\_api\_gateway\_rest\_api\_root\_resource\_id) | Id of the REST API's root resource ("/"). |
+| <a name="output_api_key_ids"></a> [api\_key\_ids](#output\_api\_key\_ids) | Id of each API key, keyed by name. |
+| <a name="output_api_key_values"></a> [api\_key\_values](#output\_api\_key\_values) | Value of each API key, keyed by name. |
+| <a name="output_deployment_id"></a> [deployment\_id](#output\_deployment\_id) | Id of the deployment every stage serves, or null with releases (see release\_deployment\_ids). |
+| <a name="output_domain_names"></a> [domain\_names](#output\_domain\_names) | The custom domain names, keyed by domain name, with the targets for DNS alias records: regional\_domain\_name and regional\_zone\_id (REGIONAL) or cloudfront\_domain\_name and cloudfront\_zone\_id (EDGE). |
+| <a name="output_mcp_target_ids"></a> [mcp\_target\_ids](#output\_mcp\_target\_ids) | AgentCore gateway target id of each stage with an mcp\_target, keyed by stage name. |
+| <a name="output_release_deployment_ids"></a> [release\_deployment\_ids](#output\_release\_deployment\_ids) | Deployment id of each release, keyed by release name. |
+| <a name="output_stages"></a> [stages](#output\_stages) | The stages, keyed by stage name: arn, id, invoke\_url, execution\_arn, web\_acl\_arn and deployment\_id. |
+| <a name="output_usage_plan_ids"></a> [usage\_plan\_ids](#output\_usage\_plan\_ids) | Id of each usage plan, keyed by name. |
 <!-- END_TF_DOCS -->

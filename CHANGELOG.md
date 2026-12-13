@@ -1,3 +1,41 @@
+## 2.0.0 (Unreleased)
+
+BREAKING CHANGES:
+  * Requires Terraform >= 1.7 and AWS provider >= 6.53.0 (the first release with every argument the module sets). See [UPGRADE-2.0.md](UPGRADE-2.0.md); `scripts/upgrade-to-2.0.py` writes the state moves.
+  * Stages are a map, `stages`, keyed by stage name, with every stage setting per stage: description, variables, cache, X-Ray, client certificate, canary, release, method settings, WAF and custom domain mappings. `stage_names` and the module-wide stage inputs are removed. Removing or reordering a stage no longer replaces the others.
+  * Custom domains are a map, `domain_names`, keyed by domain name; stages are mapped to them with `domain_mappings`. Several stages can share a domain at different base paths.
+  * The region's API Gateway account setting (logging role) is managed only with `manage_account_settings = true`. The 1.x copy is removed from the state without being destroyed: with provider 6.x, destroying it resets the region's role for every API there.
+  * Defaults: no cache cluster unless a stage asks for one (it is billed by the hour); method settings left out keep AWS's defaults (for caching: authorization required to invalidate, warning header for unauthorized requests); redeploy only when the API changes.
+  * Removed inputs: the 17 that were never used, plus `create_usage_plan`, `enable_api_key`, `create_rest_api_policy` and `create_api_domain_name` (resources are created when their inputs are set). `access_log_format` is optional.
+  * Stage outputs are a map, `stages`; the domain output is `domain_names`, with the DNS alias targets.
+
+FEATURE:
+  * Amazon Bedrock AgentCore: a stage's `mcp_target` makes it a target of an existing AgentCore gateway, so AI agents can call the operations selected by `tool_filters` as MCP tools, with IAM or API key outbound authorization. New `agentcore` example.
+  * Private custom domain names: `policy` and `vpc_endpoint_ids` (access associations), and mappings by `domain_name_id`.
+  * Routing rules for custom domains (`routing_rules`, `routing_mode`): route by header or base path.
+  * Multi-level base paths (`v1/orders`) through API mappings.
+  * Execution logs delivered to your own CloudWatch Logs, S3 or Firehose destination (`execution_log_destination_arns`, events up to 1 MB).
+  * Dual-stack (`ip_address_type`) and enhanced TLS security policies (`security_policy`, `endpoint_access_mode`) for the API and its custom domains; `ownership_verification_certificate_arn` for domains.
+  * REST API settings: `binary_media_types`, `minimum_compression_size`, `api_key_source`, `disable_execute_api_endpoint`, `fail_on_warnings`, `parameters`, `vpc_endpoint_ids`.
+  * Mutual TLS to the backend: a stage's `client_certificate_id` takes an ACM certificate ARN.
+  * `region`, to manage the resources in another region (AWS provider 6.x).
+  * Usage plans: per-method throttles (`method_throttles`), `product_code`, tags. API keys: `description`, `value`, `customer_id`, `enabled`, tags. Outputs for usage plan and API key ids, and API key values (sensitive).
+  * `tags` on every resource that takes tags.
+
+BUG:
+  * One resource policy per API: removing a stage no longer deletes the API's policy until the next apply.
+  * A web ACL, VPC endpoint or log destination created in the same apply no longer fails the plan with "Invalid for_each argument".
+  * Routing rules send `strip_base_path = false` when it is left out, so plans stay clean.
+
+CHORE:
+  * Unit tests: 51 runs (stages, releases, domains, routing rules, log delivery, AgentCore, account settings, inputs created in the same apply), each checked to fail when the behaviour it covers is broken.
+  * CI: unit tests and examples on AWS provider 6.53.0 and 6.75.0, and every week on the newest provider; validate on Terraform 1.7.5; tflint with every rule, unused declarations included; a check of `scripts/upgrade-to-2.0.py` against a 1.x state fixture.
+  * Examples rewritten for 2.0.0, with the new `agentcore` example, in `examples/terraform` and `examples/terragrunt`.
+
+NOTES:
+  * Upgrading a 1.5.x or 1.6.x state with two or more stages: run the `terraform state rm` commands that `scripts/upgrade-to-2.0.py` prints before the first apply. Otherwise the apply stops with "Error: Cycle" (Terraform cannot forget the extra policy copies in the same apply that replaces deployments); it changes nothing, and works once the commands have run.
+  * AgentCore gateways reach only `REGIONAL` and `EDGE` APIs in the same account and region, through the default `execute-api` endpoint.
+
 ## 1.6.0 (December 12, 2026)
 
 FEATURE:

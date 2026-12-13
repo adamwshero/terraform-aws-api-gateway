@@ -1,64 +1,68 @@
-# Complete example as a Terragrunt unit: two stages (dev, prod) with method settings, a usage plan
-# and API key, a model, a resource policy, WAF, X-Ray, access logging and redeploys only when the API
-# changes. Same inputs as examples/terraform/complete.
+# Complete example as a Terragrunt unit: two stages (dev, prod) with their own settings, a usage plan and API
+# key, a model, a resource policy, WAF on prod, X-Ray, dual-stack and redeploys only when the API changes.
+# Same inputs as examples/terraform/complete, with logging, the custom domain and the canary shown commented out.
 #
-# The CloudWatch role, the WAF web ACL and the certificate come from outside this unit. In a real
+# The WAF web ACL (and the certificate and log destination, when used) come from outside this unit. In a real
 # layout they would come from other units through dependency blocks, for example:
 #
 #   dependency "waf" {
 #     config_path = "../waf"
 #   }
 #   ...
-#   waf_acl = dependency.waf.outputs.web_acl_arn
+#   waf = { web_acl_arn = dependency.waf.outputs.web_acl_arn }
 
 include "root" {
   path = find_in_parent_folders("root.hcl")
 }
 
 terraform {
-  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=1.6.0"
+  source = "git::git@github.com:adamwshero/terraform-aws-api-gateway.git//.?ref=2.0.0"
+}
+
+locals {
+  name        = "terragrunt-complete-example"
+  web_acl_arn = "arn:aws:wafv2:us-east-1:111111111111:regional/webacl/example/11111111-1111-1111-1111-111111111111"
 }
 
 inputs = {
-  api_name           = "terragrunt-complete-example"
+  api_name           = local.name
   description        = "Complete example API."
   endpoint_type      = "REGIONAL"
+  ip_address_type    = "dualstack"
   openapi_definition = file("${get_terragrunt_dir()}/openapi.yaml")
 
-  # Redeploy only when the API changes, so a plan with no changes is clean.
-  redeploy_on_every_apply = false
+  minimum_compression_size = 1024
 
-  # Stages
-  stage_names           = ["dev", "prod"]
-  stage_description     = "Complete example stage"
-  stage_variables       = { environment = "terragrunt-complete-example" }
-  cache_cluster_enabled = false
-  xray_tracing_enabled  = true
-
-  # Access logging
-  log_group_name              = "/aws/apigateway/terragrunt-complete-example"
-  log_group_retention_in_days = 30
-  access_log_format = jsonencode({
-    requestId = "$context.requestId", ip = "$context.identity.sourceIp", method = "$context.httpMethod",
-    path      = "$context.resourcePath", status = "$context.status", latency = "$context.responseLatency"
-  })
-  cloudwatch_role_arn = "arn:aws:iam::111111111111:role/apigateway-cloudwatch"
-
-  # Per-stage method settings, keyed "<stage> <method path>".
-  method_settings = {
-    "dev */*" = {
-      metrics_enabled = true
-      logging_level   = "INFO"
+  stages = {
+    dev = {
+      description          = "Development"
+      variables            = { environment = "dev" }
+      xray_tracing_enabled = true
+      method_settings      = { "*/*" = { metrics_enabled = true } }
+      # domain_mappings    = [{ domain_name = "api.example.com", base_path = "dev" }]
     }
-    "prod */*" = {
-      metrics_enabled        = true
-      logging_level          = "ERROR"
-      throttling_burst_limit = 100
-      throttling_rate_limit  = 50
+
+    prod = {
+      description          = "Production"
+      variables            = { environment = "prod" }
+      xray_tracing_enabled = true
+      waf                  = { web_acl_arn = local.web_acl_arn }
+      method_settings = {
+        "*/*"        = { metrics_enabled = true, throttling_burst_limit = 100, throttling_rate_limit = 50 }
+        "orders/GET" = { throttling_burst_limit = 20, throttling_rate_limit = 10 }
+      }
+      # domain_mappings = [{ domain_name = "api.example.com" }]
+      # canary          = { percent_traffic = 10, stage_variable_overrides = { environment = "prod-canary" } }
     }
   }
 
-  # A model for request or response validation.
+  # Logging needs the region's API Gateway logging role. If the region has none, set it here (it is shared by
+  # every API in the region):
+  # manage_account_settings = true
+  # cloudwatch_role_arn     = "arn:aws:iam::111111111111:role/apigateway-cloudwatch"
+  # access_log_format       = jsonencode({ requestId = "$context.requestId", status = "$context.status" })
+  # log_group_name          = "/aws/apigateway/terragrunt-complete-example"
+
   models = {
     Order = {
       content_type = "application/json"
@@ -80,39 +84,31 @@ inputs = {
     Statement = [{ Effect = "Allow", Principal = "*", Action = "execute-api:Invoke", Resource = "execute-api:/*" }]
   })
 
-  # WAF on every stage.
-  enable_waf = true
-  waf_acl    = "arn:aws:wafv2:us-east-1:111111111111:regional/webacl/example/11111111-1111-1111-1111-111111111111"
-
-  # Usage plan with one API key, for the /orders path.
-  create_usage_plan = true
-  enable_api_key    = true
   usage_plans = [{
-    name         = "terragrunt-complete-example-partners"
-    description  = "Partner usage plan"
-    burst_limit  = 20
-    rate_limit   = 10
-    quota_limit  = 10000
-    quota_offset = 0
-    quota_period = "MONTH"
-    stages       = ["dev", "prod"]
+    name             = "${local.name}-partners"
+    description      = "Partner usage plan"
+    stages           = ["dev", "prod"]
+    burst_limit      = 20
+    rate_limit       = 10
+    quota_limit      = 10000
+    quota_period     = "MONTH"
+    method_throttles = { "prod /orders/GET" = { burst_limit = 5, rate_limit = 2 } }
   }]
   api_keys = [{
-    name       = "terragrunt-complete-example-partner"
-    key_type   = "API_KEY"
-    usage_plan = "terragrunt-complete-example-partners"
+    name       = "${local.name}-partner"
+    usage_plan = "${local.name}-partners"
   }]
 
-  # Custom domains (optional): one per stage, in stage order, and an ACM certificate that covers them.
-  # create_api_domain_name = true
-  # domain_names           = ["api-dev.example.com", "api.example.com"]
-  # certificate_type       = "ACM"
-  # domain_certificate_arn = "arn:aws:acm:us-east-1:111111111111:certificate/..."
-
-  # Canary (optional): the same deployment, with overridden stage variables for a share of requests.
-  enable_canary            = false
-  percent_traffic          = 10
-  stage_variable_overrides = { environment = "terragrunt-complete-example-canary" }
+  # Custom domain (optional), with a rule that sends requests with x-environment: dev to dev.
+  # domain_names = {
+  #   "api.example.com" = {
+  #     certificate_arn = "arn:aws:acm:us-east-1:111111111111:certificate/..."
+  #     routing_mode    = "ROUTING_RULE_THEN_BASE_PATH_MAPPING"
+  #   }
+  # }
+  # routing_rules = {
+  #   dev-by-header = { domain_name = "api.example.com", priority = 10, stage = "dev", headers = [{ header = "x-environment", value_glob = "dev" }] }
+  # }
 
   tags = { example = "terragrunt-complete" }
 }
