@@ -163,6 +163,10 @@ resource "aws_api_gateway_stage" "this" {
       use_stage_cache          = canary_settings.value.use_stage_cache
     }
   }
+
+  # Access logs need the region's logging role. With manage_account_settings, set it before the stage, or a
+  # first apply can fail with "CloudWatch Logs role ARN must be set in account settings to enable logging".
+  depends_on = [aws_api_gateway_account.settings]
 }
 
 locals {
@@ -199,6 +203,9 @@ resource "aws_api_gateway_method_settings" "this" {
     require_authorization_for_cache_control    = each.value.require_authorization_for_cache_control
     unauthorized_cache_control_header_strategy = each.value.unauthorized_cache_control_header_strategy
   }
+
+  # Execution logs need the region's logging role too (see the stage); execution log delivery waits for these.
+  depends_on = [aws_api_gateway_account.settings]
 }
 
 # The region's account setting (CloudWatch logging role). Opt-in since 2.0.0; see moved.tf.

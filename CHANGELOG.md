@@ -1,3 +1,11 @@
+## 2.0.1 (Unreleased)
+
+BUG:
+  * With `manage_account_settings = true`, stages and method settings now wait for the region's logging role. Turning on access or execution logging in the same apply as the account setting could otherwise fail with "CloudWatch Logs role ARN must be set in account settings to enable logging", depending on the order Terraform happened to pick.
+
+CHORE:
+  * CI checks in the dependency graph that stages and method settings wait for `aws_api_gateway_account.settings`.
+
 ## 2.0.0 (December 12, 2026)
 
 BREAKING CHANGES:
