@@ -466,8 +466,14 @@ resource "aws_api_gateway_domain_name" "this" {
   endpoint_access_mode                   = each.value.endpoint_access_mode
   ownership_verification_certificate_arn = each.value.ownership_verification_certificate_arn
   routing_mode                           = each.value.routing_mode
-  policy                                 = each.value.policy
-  tags                                   = merge(var.tags, each.value.tags)
+  # AWS stores "execute-api:/*" in a private domain's policy as the domain's ARN, which ends in an id that only
+  # exists after the domain is created. Send an ARN that matches any id instead, or every plan shows the policy
+  # changing back.
+  policy = each.value.policy == null ? null : replace(each.value.policy, "\"execute-api:/*\"", format(
+    "\"arn:%s:execute-api:%s:%s:/domainnames/%s+*\"",
+    local.execution_arn_parts[1], local.execution_arn_parts[3], local.execution_arn_parts[4], each.key
+  ))
+  tags = merge(var.tags, each.value.tags)
 
   endpoint_configuration {
     types           = [local.domain_endpoint_type[each.key]]

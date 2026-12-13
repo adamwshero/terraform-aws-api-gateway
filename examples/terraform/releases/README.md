@@ -18,7 +18,7 @@ terraform apply -var='message=v2' -var='releases=["v1","v2"]' -var='stage_releas
 terraform apply -var='message=v2' -var='releases=["v1","v2"]' -var='stage_releases={dev="v2",prod="v1"}'
 ```
 
-Check each step with `curl "$(terraform output -json invoke_urls | jq -r .prod)/hello"`. Allow up to about 30 seconds for a stage to switch.
+Check each step with `curl "$(terraform output -json invoke_urls | jq -r .prod)/hello"`. Allow up to about a minute for a stage to switch.
 
 ## Notes
 

@@ -472,3 +472,25 @@ run "inputs_created_in_the_same_apply" {
     error_message = "The plan must succeed with inputs that are unknown until apply."
   }
 }
+
+# AWS stores "execute-api:/*" in a private domain's policy as the domain's ARN, which ends in an id that only
+# exists after the domain is created. The module sends an ARN that matches any id, which AWS keeps as it is.
+run "private_domain_policy_shorthand" {
+  command = apply
+
+  variables {
+    endpoint_type   = "PRIVATE"
+    rest_api_policy = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
+    domain_names = {
+      "private.example.com" = {
+        certificate_arn = "arn:aws:acm:us-east-1:111111111111:certificate/p"
+        policy          = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Principal = "*", Action = "execute-api:Invoke", Resource = "execute-api:/*" }] })
+      }
+    }
+  }
+
+  assert {
+    condition     = jsondecode(aws_api_gateway_domain_name.this["private.example.com"].policy).Statement[0].Resource == "arn:aws:execute-api:us-east-1:111111111111:/domainnames/private.example.com+*"
+    error_message = "execute-api:/* in a domain policy must be sent as the domain's ARN with a wildcard id."
+  }
+}
