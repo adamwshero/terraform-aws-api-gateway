@@ -49,6 +49,24 @@ variable "redeployment_triggers" {
   default     = {}
 }
 
+variable "releases" {
+  description = "(Optional) Names of releases to keep, for example `[\"2026-12-01\", \"2026-12-12\"]`. Each name creates one deployment: a snapshot of the API taken when the name is added, kept until the name is removed. When set, every stage must be listed in `stage_releases`, nothing is deployed until a new name is added, and `redeploy_on_every_apply` and `redeployment_triggers` are ignored."
+  type        = list(string)
+  default     = []
+}
+
+variable "stage_releases" {
+  description = "(Optional) The release each stage serves when `releases` is set, for example `{ dev = \"2026-12-12\", prod = \"2026-12-01\" }`. Point a stage at an older release to roll back, or at the release another stage tested to promote it."
+  type        = map(string)
+  default     = {}
+}
+
+variable "canary_release" {
+  description = "(Optional) With `releases` and `enable_canary` set, the release that the canary share of requests (`percent_traffic`) is sent to. Without it the canary uses the same deployment as the stage."
+  type        = string
+  default     = null
+}
+
 #############################
 # API Gateway Stage Settings
 #############################

@@ -10,8 +10,20 @@ resource "aws_api_gateway_rest_api" "this" {
   }
 }
 
+locals {
+  # With var.releases set, every stage serves the release named for it in
+  # var.stage_releases (a missing or unknown name fails the plan). Otherwise
+  # each stage serves its own deployment, as in 1.5.x.
+  release_mode = length(var.releases) > 0
+  stage_deployments = {
+    for i, stage in var.stage_names : stage => (
+      local.release_mode ? aws_api_gateway_deployment.release[var.stage_releases[stage]] : aws_api_gateway_deployment.this[i]
+    )
+  }
+}
+
 resource "aws_api_gateway_deployment" "this" {
-  count = length(var.stage_names) > 0 ? length(var.stage_names) : 0
+  count = !local.release_mode && length(var.stage_names) > 0 ? length(var.stage_names) : 0
 
   rest_api_id = aws_api_gateway_rest_api.this.id
   description = "Managed by Terraform"
@@ -41,14 +53,34 @@ resource "aws_api_gateway_deployment" "this" {
   ]
 }
 
+# Named releases (opt-in): one deployment per name in var.releases. A release
+# is a snapshot of the API taken when it is created. It has no triggers and
+# nothing that changes over time, so it is never replaced, and it is kept until
+# its name is removed. Stages can roll back to it or be promoted to it.
+resource "aws_api_gateway_deployment" "release" {
+  for_each = toset(var.releases)
+
+  rest_api_id = aws_api_gateway_rest_api.this.id
+  description = "Release ${each.key} (managed by Terraform)"
+
+  lifecycle {
+    create_before_destroy = true
+  }
+
+  depends_on = [
+    aws_api_gateway_rest_api_policy.this,
+    aws_api_gateway_model.this,
+  ]
+}
+
 resource "aws_api_gateway_stage" "this" {
   count = length(var.stage_names) > 0 ? length(var.stage_names) : 0
 
   rest_api_id           = aws_api_gateway_rest_api.this.id
   stage_name            = var.stage_names[count.index]
-  description           = "${coalesce(var.stage_description, "Managed by Terraform")} - Deployed on ${aws_api_gateway_deployment.this[count.index].created_date}"
+  description           = "${coalesce(var.stage_description, "Managed by Terraform")} - Deployed on ${local.stage_deployments[var.stage_names[count.index]].created_date}"
   documentation_version = var.documentation_version
-  deployment_id         = aws_api_gateway_deployment.this[count.index].id
+  deployment_id         = local.stage_deployments[var.stage_names[count.index]].id
   cache_cluster_enabled = var.cache_cluster_enabled
   cache_cluster_size    = var.cache_cluster_size
   client_certificate_id = var.client_certificate_id
@@ -70,7 +102,9 @@ resource "aws_api_gateway_stage" "this" {
       percent_traffic          = var.percent_traffic
       stage_variable_overrides = var.stage_variable_overrides
       use_stage_cache          = var.use_stage_cache
-      deployment_id            = aws_api_gateway_deployment.this[count.index].id
+      # The stage's own deployment, or with canary_release (release mode only)
+      # another release, which canaries a new API definition.
+      deployment_id = var.canary_release == null ? local.stage_deployments[var.stage_names[count.index]].id : aws_api_gateway_deployment.release[var.canary_release].id
     }
   }
   lifecycle {

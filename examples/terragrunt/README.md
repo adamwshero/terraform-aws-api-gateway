@@ -7,6 +7,7 @@ The same examples as [../terraform](../terraform), as Terragrunt units. They sha
 | [basic](basic) | One stage, no custom domain. |
 | [complete](complete) | Two stages, method settings, usage plan and API key, model, resource policy, WAF, X-Ray, access logging; custom domains and canary as options. |
 | [private](private) | A `PRIVATE` API that only accepts requests through one VPC endpoint. |
+| [releases](releases) | Named releases (1.6.0+): release to dev, promote to prod, roll back. |
 
 Replace the placeholder ARNs (`111111111111`) with your own, or wire them from other units with `dependency` blocks.
 

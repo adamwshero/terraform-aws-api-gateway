@@ -1,3 +1,12 @@
+## 1.6.0 (December 12, 2026)
+
+FEATURE:
+  * New `releases`, `stage_releases` and `canary_release` inputs keep named deployments: a stage can roll back to or be promoted to an earlier release without redeploying, the deployment history stays in AWS, and a canary can send a share of requests to a different release. Without them nothing changes. See "Releases: Rollback and Promotion" in the README.
+  * New `releases` example, in `examples/terraform/releases` and `examples/terragrunt/releases`: release to dev, promote to prod, and roll back.
+
+NOTES:
+  * A release captures the API definition and the resource policy when it is created, so rolling back also rolls back the policy. Stage settings, WAF, API keys and usage plans are not part of a release.
+
 ## 1.5.0 (December 12, 2026)
 
 FEATURE:
