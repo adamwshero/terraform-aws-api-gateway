@@ -133,7 +133,7 @@ resource "aws_wafv2_web_acl" "this" {
   tags = local.tags
 }
 
-# Where prod's execution logs are delivered (up to 1 MB per event, instead of the default log group).
+# Where prod's execution logs are also delivered (up to 1 MB per event; API Gateway keeps its own log group too).
 resource "aws_cloudwatch_log_group" "execution" {
   count = var.enable_logging ? 1 : 0
 

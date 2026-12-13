@@ -185,8 +185,8 @@ variable "stages" {
     - `canary`: `percent_traffic`, `stage_variable_overrides`, `use_stage_cache`, and `release` to send the canary share to another release
     - `method_settings`: keyed by method path (`*/*` for every method, or `<resource path>/<METHOD>`, for example `orders/GET`). Settings left out are not sent, so AWS's defaults apply. Throttling left out is `-1` (no method-level limit).
     - `domain_mappings`: `{ domain_name, base_path, domain_name_id }`. `base_path` `null`, `""` or `"/"` maps the API at the root of the domain; a base path with a slash inside (`"v1/orders"`) needs a REGIONAL domain. `domain_name_id` is for a PRIVATE domain created outside this module.
-    - `execution_log_destination_arns`: CloudWatch Logs delivery destination ARNs that receive this stage's execution logs (up to 1 MB per event). Execution logging must be on (`logging_level` `ERROR` or `INFO` in `method_settings`).
-    - `mcp_target`: expose the stage as MCP tools through an existing Amazon Bedrock AgentCore gateway. `gateway_identifier`, `tool_filters` (`path`, `methods`), optional `name`, `description`, `tool_overrides`, `outbound_auth` (`IAM` (default), `API_KEY` with `api_key`, or `NONE`), `allowed_request_headers`, `allowed_query_parameters` and `allowed_response_headers`.
+    - `execution_log_destination_arns`: CloudWatch Logs delivery destination ARNs that also receive this stage's execution logs (up to 1 MB per event; API Gateway keeps writing them to its own log group too). Execution logging must be on (`logging_level` `ERROR` or `INFO` in `method_settings`).
+    - `mcp_target`: expose the stage as MCP tools through an existing Amazon Bedrock AgentCore gateway. `gateway_identifier`, `tool_filters` (`path`, `methods`), optional `name`, `description`, `tool_overrides` (`name`, `path`, `method`, `description`: the way to give tools descriptions), `outbound_auth` (`IAM` (default), `API_KEY` with `api_key`, or `NONE`), `allowed_request_headers`, `allowed_query_parameters` and `allowed_response_headers`. The target is updated whenever the stage serves a new deployment, so AgentCore reads the API again.
   EOT
   type = map(object({
     description           = optional(string)
@@ -300,6 +300,11 @@ variable "stages" {
       )
     ])
     error_message = "mcp_target needs at least one tool filter with methods from GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS; outbound_auth must be IAM, API_KEY or NONE, and API_KEY needs api_key.provider_arn."
+  }
+
+  validation {
+    condition     = alltrue([for s in values(var.stages) : length(coalesce(try(s.mcp_target.description, null), "-")) <= 170])
+    error_message = "mcp_target description must be 170 characters or less (the module adds the deployment id, and AgentCore allows 200)."
   }
 }
 

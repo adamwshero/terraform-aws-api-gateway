@@ -33,7 +33,7 @@ terraform apply \
 terraform apply -var='enable_logging=true'
 ```
 
-This turns on access logs, execution logs (`INFO` on `dev`, `ERROR` on `prod`), and delivers `prod`'s execution logs to a log group of your own (events up to 1 MB). Logging needs the region's API Gateway logging role, an account setting shared by every API in the region. If the region has none, add `-var='manage_account_settings=true'`: the module then sets it to `cloudwatch_role_arn`, or to a role this example creates.
+This turns on access logs, execution logs (`INFO` on `dev`, `ERROR` on `prod`), and also delivers `prod`'s execution logs to a log group of your own (events up to 1 MB; API Gateway keeps writing them to its own log group too). Logging needs the region's API Gateway logging role, an account setting shared by every API in the region. If the region has none, add `-var='manage_account_settings=true'`: the module then sets it to `cloudwatch_role_arn`, or to a role this example creates.
 
 ## Notes
 

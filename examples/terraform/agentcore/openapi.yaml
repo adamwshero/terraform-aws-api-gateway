@@ -14,7 +14,7 @@ components:
 paths:
   /orders:
     get:
-      # The operationId becomes the tool name; the summary becomes its description.
+      # The operationId becomes the tool name. Tool descriptions come from tool_overrides (see main.tf).
       operationId: listOrders
       summary: List the most recent orders.
       security:

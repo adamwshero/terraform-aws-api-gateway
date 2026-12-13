@@ -10,11 +10,11 @@ BREAKING CHANGES:
   * Stage outputs are a map, `stages`; the domain output is `domain_names`, with the DNS alias targets.
 
 FEATURE:
-  * Amazon Bedrock AgentCore: a stage's `mcp_target` makes it a target of an existing AgentCore gateway, so AI agents can call the operations selected by `tool_filters` as MCP tools, with IAM or API key outbound authorization. New `agentcore` example.
+  * Amazon Bedrock AgentCore: a stage's `mcp_target` makes it a target of an existing AgentCore gateway, so AI agents can call the operations selected by `tool_filters` as MCP tools, with IAM or API key outbound authorization. The target is updated whenever the stage serves a new deployment, so the tools follow the API (AgentCore reads the stage only when the target changes). New `agentcore` example.
   * Private custom domain names: `policy` and `vpc_endpoint_ids` (access associations), and mappings by `domain_name_id`.
   * Routing rules for custom domains (`routing_rules`, `routing_mode`): route by header or base path.
   * Multi-level base paths (`v1/orders`) through API mappings.
-  * Execution logs delivered to your own CloudWatch Logs, S3 or Firehose destination (`execution_log_destination_arns`, events up to 1 MB).
+  * Execution logs also delivered to your own CloudWatch Logs, S3 or Firehose destination (`execution_log_destination_arns`, events up to 1 MB). API Gateway keeps writing them to its own log group too.
   * Dual-stack (`ip_address_type`) and enhanced TLS security policies (`security_policy`, `endpoint_access_mode`) for the API and its custom domains; `ownership_verification_certificate_arn` for domains.
   * REST API settings: `binary_media_types`, `minimum_compression_size`, `api_key_source`, `disable_execute_api_endpoint`, `fail_on_warnings`, `parameters`, `vpc_endpoint_ids`.
   * Mutual TLS to the backend: a stage's `client_certificate_id` takes an ACM certificate ARN.
@@ -28,13 +28,13 @@ BUG:
   * Routing rules send `strip_base_path = false` when it is left out, so plans stay clean.
 
 CHORE:
-  * Unit tests: 51 runs (stages, releases, domains, routing rules, log delivery, AgentCore, account settings, inputs created in the same apply), each checked to fail when the behaviour it covers is broken.
+  * Unit tests: 53 runs (stages, releases, domains, routing rules, log delivery, AgentCore, account settings, inputs created in the same apply), each checked to fail when the behaviour it covers is broken.
   * CI: unit tests and examples on AWS provider 6.53.0 and 6.75.0, and every week on the newest provider; validate on Terraform 1.7.5; tflint with every rule, unused declarations included; a check of `scripts/upgrade-to-2.0.py` against a 1.x state fixture.
   * Examples rewritten for 2.0.0, with the new `agentcore` example, in `examples/terraform` and `examples/terragrunt`.
 
 NOTES:
   * Upgrading a 1.5.x or 1.6.x state with two or more stages: run the `terraform state rm` commands that `scripts/upgrade-to-2.0.py` prints before the first apply. Otherwise the apply stops with "Error: Cycle" (Terraform cannot forget the extra policy copies in the same apply that replaces deployments); it changes nothing, and works once the commands have run.
-  * AgentCore gateways reach only `REGIONAL` and `EDGE` APIs in the same account and region, through the default `execute-api` endpoint.
+  * AgentCore gateways reach only `REGIONAL` and `EDGE` APIs in the same account and region, through the default `execute-api` endpoint. In testing, tool descriptions came only from `tool_overrides`, not from the OpenAPI definition.
 
 ## 1.6.0 (December 12, 2026)
 

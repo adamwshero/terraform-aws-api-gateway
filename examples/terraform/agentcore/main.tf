@@ -93,8 +93,10 @@ module "api_gateway" {
           { path = "/orders/{orderId}", methods = ["GET"] },
         ]
 
-        # Optional: rename a tool or give it a better description than the OpenAPI summary.
+        # Tool descriptions (AgentCore does not take them from the OpenAPI definition), and a rename.
         tool_overrides = [
+          { name = "listOrders", path = "/orders", method = "GET", description = "List the most recent orders, with their totals." },
+          { name = "createOrder", path = "/orders", method = "POST", description = "Create an order for an item and a quantity." },
           { name = "get_order", path = "/orders/{orderId}", method = "GET", description = "Get one order, with its total, by order id." },
         ]
 

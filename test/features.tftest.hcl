@@ -494,3 +494,20 @@ run "private_domain_policy_shorthand" {
     error_message = "execute-api:/* in a domain policy must be sent as the domain's ARN with a wildcard id."
   }
 }
+
+# AgentCore reads the stage only when the target is created or updated. The target must change whenever the stage
+# serves a new deployment, or agents keep the tools of the old API (checked in AWS: a redeploy alone left them stale).
+run "mcp_target_follows_the_deployment" {
+  command = apply
+
+  variables {
+    stages = {
+      dev = { mcp_target = { gateway_identifier = "gw-1", description = "Orders API", tool_filters = [{ path = "/orders", methods = ["GET"] }] } }
+    }
+  }
+
+  assert {
+    condition     = aws_bedrockagentcore_gateway_target.this["dev"].description == "Orders API (deployment ${aws_api_gateway_stage.this["dev"].deployment_id})"
+    error_message = "The target description must carry the stage's deployment id, so a redeploy updates the target."
+  }
+}

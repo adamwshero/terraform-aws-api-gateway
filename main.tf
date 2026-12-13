@@ -351,7 +351,10 @@ resource "aws_bedrockagentcore_gateway_target" "this" {
   region             = var.region
   gateway_identifier = each.value.gateway_identifier
   name               = coalesce(each.value.name, substr(replace("${var.api_name}-${each.key}", "/[^0-9a-zA-Z-]/", "-"), 0, 100))
-  description        = each.value.description
+  # AgentCore reads the stage only when the target is created or updated, so tools went stale after every
+  # redeploy. The deployment id in the description updates the target in place whenever the stage serves a new
+  # deployment (a redeploy or a release switch), and AgentCore reads the stage again.
+  description = format("%s(deployment %s)", each.value.description == null ? "" : "${each.value.description} ", aws_api_gateway_stage.this[each.key].deployment_id)
 
   target_configuration {
     mcp {
