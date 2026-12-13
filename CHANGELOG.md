@@ -1,4 +1,4 @@
-## 1.6.0 (Unreleased)
+## 1.6.0 (December 12, 2026)
 
 FEATURE:
   * New `releases`, `stage_releases` and `canary_release` inputs keep named deployments: a stage can roll back to or be promoted to an earlier release without redeploying, the deployment history stays in AWS, and a canary can send a share of requests to a different release. Without them nothing changes. See "Releases: Rollback and Promotion" in the README.
