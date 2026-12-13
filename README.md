@@ -19,7 +19,7 @@ Amazon API Gateway is a fully managed service that makes it easy for developers 
 Build RESTful APIs optimized for serverless workloads and HTTP backends using HTTP APIs. HTTP APIs are the best choice for building APIs that only require API proxy functionality. If your APIs require API proxy functionality and API management features in a single solution, API Gateway also offers REST APIs.
 <br>
 
-> **Upgrading from 1.x?** 2.0.0 has breaking changes. Follow the [2.0.0 upgrade guide](UPGRADE-2.0.md): a before and after module call, a script that writes the state moves, what the plan should show, and troubleshooting.
+> **Upgrading from 1.x?** 2.0.0 has breaking changes, and upgrades are supported from 1.6.0 only. Follow the [2.0.0 upgrade guide](UPGRADE-2.0.md): a before and after module call, a script that writes the state moves, what the plan should show, and troubleshooting.
 
 ## Module Capabilities
 
@@ -37,7 +37,7 @@ Build RESTful APIs optimized for serverless workloads and HTTP backends using HT
 - **Usage plans and API keys**: per-method throttles, product codes, key values, descriptions and customer IDs.
 - **`region`**: manage the resources in another region without a second provider configuration (AWS provider 6.x).
 - **Safer defaults**: no cache cluster unless asked (it is billed by the hour), method settings keep AWS's defaults, redeploys only when the API changes, one resource policy per API, and the region's account settings left alone unless `manage_account_settings = true`.
-- **AWS provider 6.x** (6.53.0 or later) and Terraform 1.7 or later.
+- **AWS provider 6.x** (6.60.0 or later) and Terraform 1.7 or later.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
@@ -96,7 +96,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
 - The API is redeployed when `openapi_definition`, `put_rest_api_mode`, `rest_api_policy`, `models`, `binary_media_types`, `minimum_compression_size`, `api_key_source` or `redeployment_triggers` change, so a plan with no changes is clean. Set `redeploy_on_every_apply = true` to redeploy on every apply, as 1.4.x did.
 - This module was initially built to suit a public REST API over Private Link and as such, depended on a Network Load Balancer (NLB) to function with VPC Link. You can choose to remove this dependency for private API's not using the `regional` or `edge` deployment type.
-- Upgrading from 1.x: see [UPGRADE-2.0.md](UPGRADE-2.0.md).
+- Upgrading from 1.6.0 (the only supported starting point): see [UPGRADE-2.0.md](UPGRADE-2.0.md).
   <br>
 
 ## Special Notes
@@ -290,14 +290,15 @@ Where no SSH key is set up for GitHub (for example on some CI runners), use `git
 
 ## Tested Versions
 
-The module sets only minimum versions: Terraform 1.7 (for `removed` blocks) and AWS provider 6.53.0 (the first release with every argument the module sets). Pin exact versions in your own configuration and lock file.
+The module sets only minimum versions: Terraform 1.7 (for `removed` blocks) and AWS provider 6.60.0 (the oldest version applied in AWS; it also has the fixes for REST API and AgentCore gateway target bugs the module would hit). Pin exact versions in your own configuration and lock file.
 
 | Tool | Versions | How |
 |---|---|---|
 | Terraform | 1.17.3 | Unit tests; applies in an AWS account: upgrades from 1.6.0 of seven APIs (custom domains, WAF, API keys, releases, `PRIVATE`), and fresh installs of the examples |
+| Terragrunt | 1.2.4 | `plan` of the `complete` unit against this branch, with Terraform 1.17.3 through `TG_TF_PATH` |
 | Terraform | 1.7.5, 1.10.5 | CI: `terraform init` and `validate` of the whole repository as a root module, as Terragrunt runs it |
-| Terraform | 1.7.5 | CI: `validate` on the oldest version `required_version` allows, with AWS provider 6.53.0 |
-| AWS provider | 6.53.0, 6.75.0 | CI on every pull request, and the newest release every week; applies in an AWS account on 6.75.0 |
+| Terraform | 1.7.5 | CI: `validate` on the oldest version `required_version` allows, with AWS provider 6.60.0 |
+| AWS provider | 6.60.0, 6.75.0 | CI on every pull request, and the newest release every week; applies in an AWS account on 6.60.0 (fresh installs of `complete` and `agentcore`) and 6.75.0 (everything else) |
 | Terragrunt | 1.2.4 | CI: `terragrunt hcl fmt --check` and `hcl validate` of every Terragrunt example |
 
 ## Supporting Articles & Documentation
@@ -321,13 +322,13 @@ The module sets only minimum versions: Terraform 1.7 (for `removed` blocks) and 
 | Name | Version |
 | ---- | ------- |
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.7.0 |
-| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 6.53.0 |
+| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 6.60.0 |
 
 ## Providers
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 6.53.0 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 6.60.0 |
 
 ## Modules
 

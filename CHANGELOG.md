@@ -1,7 +1,8 @@
 ## 2.0.0 (December 12, 2026)
 
 BREAKING CHANGES:
-  * Requires Terraform >= 1.7 and AWS provider >= 6.53.0 (the first release with every argument the module sets). See [UPGRADE-2.0.md](UPGRADE-2.0.md); `scripts/upgrade-to-2.0.py` writes the state moves.
+  * Requires Terraform >= 1.7 and AWS provider >= 6.60.0 (6.53.0 added the newest arguments the module sets; 6.58.0 and 6.60.0 fixed REST API and AgentCore gateway target bugs the module would hit).
+  * Upgrades are supported from 1.6.0 only: on an earlier 1.x, upgrade to 1.6.0 and apply first. See [UPGRADE-2.0.md](UPGRADE-2.0.md); `scripts/upgrade-to-2.0.py --from 1.6.0` writes the state moves.
   * Stages are a map, `stages`, keyed by stage name, with every stage setting per stage: description, variables, cache, X-Ray, client certificate, canary, release, method settings, WAF and custom domain mappings. `stage_names` and the module-wide stage inputs are removed. Removing or reordering a stage no longer replaces the others.
   * Custom domains are a map, `domain_names`, keyed by domain name; stages are mapped to them with `domain_mappings`. Several stages can share a domain at different base paths.
   * The region's API Gateway account setting (logging role) is managed only with `manage_account_settings = true`. The 1.x copy is removed from the state without being destroyed: with provider 6.x, destroying it resets the region's role for every API there.
@@ -29,11 +30,11 @@ BUG:
 
 CHORE:
   * Unit tests: 53 runs (stages, releases, domains, routing rules, log delivery, AgentCore, account settings, inputs created in the same apply), each checked to fail when the behaviour it covers is broken.
-  * CI: unit tests and examples on AWS provider 6.53.0 and 6.75.0, and every week on the newest provider; validate on Terraform 1.7.5; tflint with every rule, unused declarations included; a check of `scripts/upgrade-to-2.0.py` against a 1.x state fixture.
+  * CI: unit tests and examples on AWS provider 6.60.0 and 6.75.0, and every week on the newest provider; validate on Terraform 1.7.5; tflint with every rule, unused declarations included; checks that `scripts/upgrade-to-2.0.py` writes the expected moves for a 1.6.0 state and refuses older ones.
   * Examples rewritten for 2.0.0, with the new `agentcore` example, in `examples/terraform` and `examples/terragrunt`.
 
 NOTES:
-  * Upgrading a 1.5.x or 1.6.x state with two or more stages: run the `terraform state rm` commands that `scripts/upgrade-to-2.0.py` prints before the first apply. Otherwise the apply stops with "Error: Cycle" (Terraform cannot forget the extra policy copies in the same apply that replaces deployments); it changes nothing, and works once the commands have run.
+  * Upgrading a state with two or more stages: run the `terraform state rm` commands that `scripts/upgrade-to-2.0.py` prints before the first apply. Otherwise the apply stops with "Error: Cycle" (Terraform cannot forget the extra policy copies in the same apply that replaces deployments); it changes nothing, and works once the commands have run.
   * AgentCore gateways reach only `REGIONAL` and `EDGE` APIs in the same account and region, through the default `execute-api` endpoint. In testing, tool descriptions came only from `tool_overrides`, not from the OpenAPI definition.
 
 ## 1.6.0 (December 12, 2026)

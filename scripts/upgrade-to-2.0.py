@@ -6,10 +6,11 @@ position. Terraform cannot work that out on its own, and without these blocks it
 those resources. For a custom domain that is an outage, and usually a new DNS target. For a WAF
 association it leaves the stage without WAF for a while.
 
-Usage, with the 1.x state (before or after switching the module to 2.0.0):
+Upgrades to 2.0.0 are supported from 1.6.0 only: upgrade to 1.6.0 and apply first. Usage, with the 1.6.0 state
+(before or after switching the module to 2.0.0):
 
-    terraform state pull | python3 upgrade-to-2.0.py > moved-2.0.tf          # Terraform
-    terragrunt state pull | python3 upgrade-to-2.0.py > moved-2.0.tf         # Terragrunt unit
+    terraform state pull | python3 upgrade-to-2.0.py --from 1.6.0 > moved-2.0.tf     # Terraform
+    terragrunt state pull | python3 upgrade-to-2.0.py --from 1.6.0 > moved-2.0.tf    # Terragrunt unit
 
 Put the file next to the module call (for Terragrunt, next to terragrunt.hcl), run `terraform plan`, and
 check that nothing is destroyed except deployments. `terraform show -json` output works too. Use
@@ -66,6 +67,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("state", nargs="?", help="state JSON file (default: read from stdin)")
     parser.add_argument("--module", help="only this module call, for example module.api (default: every 1.x module call found)")
+    parser.add_argument("--from", dest="from_version", required=True, choices=["1.6.0"],
+                        help="the module version this state was last applied with; only 1.6.0 is supported")
     args = parser.parse_args()
 
     raw = open(args.state).read() if args.state else sys.stdin.read()
@@ -89,6 +92,12 @@ def main():
         numbered_stages = any(t == "aws_api_gateway_stage" and n == "this" and isinstance(k, int) for t, n, k, _ in items)
         if has_api and numbered_stages:
             selected.append(module)
+
+    # A state older than 1.3.0 keys method settings by position. Upgrades from it are not supported.
+    for module in selected:
+        if any(t == "aws_api_gateway_method_settings" and isinstance(k, int) for t, n, k, _ in modules[module]):
+            sys.exit(f"error: {module or 'the root module'} has method settings keyed by number, so its state is older than 1.3.0. "
+                     "Upgrades to 2.0.0 are supported from 1.6.0 only: upgrade to 1.6.0 and apply, then run this again.")
 
     if not selected:
         where = f" in {args.module}" if args.module else ""

@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         # Oldest supported AWS provider and the newest one tested.
-        aws_provider: ["6.53.0", "6.75.0"]
+        aws_provider: ["6.60.0", "6.75.0"]
     steps:
       - uses: actions/checkout@v4
 
@@ -110,7 +110,7 @@ jobs:
           terraform validate
 
   minimum-terraform:
-    name: validate on the oldest supported Terraform (1.7.5) and AWS provider (6.53.0)
+    name: validate on the oldest supported Terraform (1.7.5) and AWS provider (6.60.0)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -125,7 +125,7 @@ jobs:
           cat > ci_override.tf <<EOF
           terraform {
             required_providers {
-              aws = { source = "hashicorp/aws", version = "6.53.0" }
+              aws = { source = "hashicorp/aws", version = "6.60.0" }
             }
           }
           EOF
@@ -141,7 +141,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        aws_provider: ["6.53.0", "6.75.0"]
+        aws_provider: ["6.60.0", "6.75.0"]
     steps:
       - uses: actions/checkout@v4
 
@@ -198,11 +198,21 @@ jobs:
 
       - name: Compare with the expected output
         run: |
-          python3 scripts/upgrade-to-2.0.py test/fixtures/upgrade/state-1.6.json > /tmp/moved.tf
+          python3 scripts/upgrade-to-2.0.py --from 1.6.0 test/fixtures/upgrade/state-1.6.json > /tmp/moved.tf
           diff -u test/fixtures/upgrade/expected-moved.tf /tmp/moved.tf
 
       - name: The output is valid, formatted HCL
         run: terraform fmt -check /tmp/moved.tf
+
+      # Upgrades to 2.0.0 are supported from 1.6.0 only.
+      - name: Refuses states it does not support
+        run: |
+          if python3 scripts/upgrade-to-2.0.py test/fixtures/upgrade/state-1.6.json > /dev/null; then
+            echo "ran without --from 1.6.0"; exit 1
+          fi
+          if python3 scripts/upgrade-to-2.0.py --from 1.6.0 test/fixtures/upgrade/state-pre-1.3.json > /dev/null; then
+            echo "accepted a state from before 1.3.0"; exit 1
+          fi
 
   newest-provider:
     # Weekly (and on demand): the unit tests and every example against the newest AWS provider release.

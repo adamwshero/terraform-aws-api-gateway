@@ -1,8 +1,13 @@
 # Upgrading to 2.0.0
 
-This guide takes a working 1.x configuration (Terraform or Terragrunt) to 2.0.0 without replacing anything in AWS
-except deployments. It was followed on seven APIs created with 1.6.0 (custom domains, WAF, API keys, releases and a
+This guide takes a 1.6.0 configuration (Terraform or Terragrunt) to 2.0.0 without replacing anything in AWS except
+deployments. It was followed on seven APIs created with 1.6.0 (custom domains, WAF, API keys, releases and a
 `PRIVATE` API): every stage, domain, mapping and WAF association was kept, and every endpoint kept answering.
+
+> **Upgrades to 2.0.0 are supported from 1.6.0 only.** That is the path that was tested. On an earlier 1.x, upgrade
+> to 1.6.0 first with the inputs you have (see the [CHANGELOG](CHANGELOG.md) for 1.5.0 and 1.6.0), apply, and check
+> that a plan shows no changes. Then follow this guide. `scripts/upgrade-to-2.0.py` refuses to run without
+> `--from 1.6.0`, and refuses state that is clearly older.
 
 - [Before you start](#before-you-start)
 - [1. Rewrite the module call](#1-rewrite-the-module-call)
@@ -17,8 +22,9 @@ except deployments. It was followed on seven APIs created with 1.6.0 (custom dom
 
 | You need | Why |
 |---|---|
+| Module version 1.6.0, applied, with a plan that shows no changes | The only supported starting point |
 | Terraform 1.7 or later | 2.0.0 uses `removed` blocks |
-| AWS provider 6.53.0 or later | 2.0.0 sets arguments added in 6.53.0; 1.x does not support provider 6.x, so the module and the provider move together |
+| AWS provider 6.60.0 or later | The oldest provider 2.0.0 was tested with in AWS; 1.6.0 does not support provider 6.x, so the module and the provider move together |
 | Python 3.8 or later | runs `scripts/upgrade-to-2.0.py` (standard library only) |
 | A backup of the state | `terraform state pull > before-2.0.tfstate` |
 
@@ -178,16 +184,16 @@ from your current state:
 
 ```sh
 # Terraform: next to the module call
-terraform state pull | python3 upgrade-to-2.0.py > moved-2.0.tf
+terraform state pull | python3 upgrade-to-2.0.py --from 1.6.0 > moved-2.0.tf
 
 # Terragrunt: in the unit's folder, next to terragrunt.hcl
-terragrunt state pull | python3 upgrade-to-2.0.py > moved-2.0.tf
+terragrunt state pull | python3 upgrade-to-2.0.py --from 1.6.0 > moved-2.0.tf
 ```
 
 With several calls of this module in one state, run it once per call with `--module module.<name>`.
 
 **Then run the `terraform state rm` commands it prints, if any** (`terragrunt state rm` under Terragrunt). They
-appear for 1.x states with two or more stages, which kept one copy of the resource policy per stage. The commands
+appear for states with two or more stages, which kept one copy of the resource policy per stage. The commands
 only remove the extra copies from the state; nothing changes in AWS. Skipping them makes the apply stop with
 `Error: Cycle` (see [Troubleshooting](#troubleshooting)).
 
@@ -245,13 +251,17 @@ and can then be deleted.
 ## Troubleshooting
 
 **`Error: Cycle` during apply** (mentions `rest_api_policy.this[1] (forget)`): the extra policy copies are still in
-the state. Nothing was changed. Run the `terraform state rm` commands from step 2 and plan again. This affects 1.5.x
-and 1.6.x states with two or more stages.
+the state. Nothing was changed. Run the `terraform state rm` commands from step 2 and plan again. This affects
+states with two or more stages.
 
 **The plan destroys a custom domain, mapping, WAF association or stage**: a `moved` block is missing. Regenerate
 `moved-2.0.tf` from the state of this environment, and check the `--module` address.
 
 **`Unsupported argument`** for an input: it was removed in 2.0.0. See the [reference](#input-and-output-reference).
+
+**`upgrade-to-2.0.py: error: the following arguments are required: --from`**, or **"its state is older than
+1.3.0"**: the state must come from 1.6.0. Upgrade to 1.6.0 and apply first, then run the script with
+`--from 1.6.0`.
 
 **`Invalid for_each argument` with a WAF ARN**: pass the web ACL as `waf = { web_acl_arn = ... }`, not as a string.
 
@@ -263,7 +273,7 @@ set the role elsewhere.
 that should keep one.
 
 **`Unsupported Terraform Core version` or a provider version conflict**: 2.0.0 needs Terraform 1.7+ and AWS provider
-6.53.0+. Run `terraform init -upgrade`, and update any `required_providers` constraint in your own code that caps the
+6.60.0+. Run `terraform init -upgrade`, and update any `required_providers` constraint in your own code that caps the
 provider below 6.
 
 ## Input and output reference
