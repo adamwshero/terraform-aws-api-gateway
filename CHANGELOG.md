@@ -1,4 +1,4 @@
-## 2.0.1 (Unreleased)
+## 2.0.1 (December 13, 2026)
 
 BUG:
   * With `manage_account_settings = true`, stages and method settings now wait for the region's logging role. Turning on access or execution logging in the same apply as the account setting could otherwise fail with "CloudWatch Logs role ARN must be set in account settings to enable logging", depending on the order Terraform happened to pick.
