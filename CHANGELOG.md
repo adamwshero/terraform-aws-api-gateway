@@ -1,4 +1,4 @@
-## 2.0.0 (Unreleased)
+## 2.0.0 (December 12, 2026)
 
 BREAKING CHANGES:
   * Requires Terraform >= 1.7 and AWS provider >= 6.53.0 (the first release with every argument the module sets). See [UPGRADE-2.0.md](UPGRADE-2.0.md); `scripts/upgrade-to-2.0.py` writes the state moves.
