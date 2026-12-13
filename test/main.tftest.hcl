@@ -437,7 +437,7 @@ run "waf_is_per_stage" {
   variables {
     stages = {
       dev  = {}
-      prod = { waf_acl_arn = "arn:aws:wafv2:us-east-1:111111111111:regional/webacl/prod/11111111-1111-1111-1111-111111111111" }
+      prod = { waf = { web_acl_arn = "arn:aws:wafv2:us-east-1:111111111111:regional/webacl/prod/11111111-1111-1111-1111-111111111111" } }
     }
   }
 

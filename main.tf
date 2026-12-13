@@ -289,7 +289,8 @@ resource "aws_cloudwatch_log_group" "this" {
 }
 
 resource "aws_wafv2_web_acl_association" "this" {
-  for_each = { for name, stage in var.stages : name => stage.waf_acl_arn if stage.waf_acl_arn != null }
+  # Filtered on the object, not the ARN, so a web ACL created in the same apply still plans.
+  for_each = { for name, stage in var.stages : name => stage.waf.web_acl_arn if stage.waf != null }
 
   region       = var.region
   resource_arn = aws_api_gateway_stage.this[each.key].arn
@@ -307,7 +308,8 @@ locals {
   execution_log_stages = { for name, stage in var.stages : name => stage if length(stage.execution_log_destination_arns) > 0 }
   execution_log_deliveries = merge([
     for name, stage in local.execution_log_stages : {
-      for arn in stage.execution_log_destination_arns : "${name} ${arn}" => { stage = name, destination_arn = arn }
+      # Keyed by position: destination ARNs are often unknown until apply.
+      for i, arn in stage.execution_log_destination_arns : "${name} ${i}" => { stage = name, destination_arn = arn }
     }
   ]...)
 }
@@ -439,7 +441,8 @@ locals {
 
   domain_access_associations = merge([
     for name, domain in var.domain_names : {
-      for vpce in domain.vpc_endpoint_ids : "${name} ${vpce}" => { domain_name = name, vpc_endpoint_id = vpce }
+      # Keyed by position: VPC endpoint IDs are often unknown until apply.
+      for i, vpce in domain.vpc_endpoint_ids : "${name} ${i}" => { domain_name = name, vpc_endpoint_id = vpce }
     }
   ]...)
 }
@@ -567,7 +570,8 @@ resource "aws_apigatewayv2_routing_rule" "this" {
 # Resource policy
 ##########################
 resource "aws_api_gateway_rest_api_policy" "api" {
-  count = var.rest_api_policy == null ? 0 : (trimspace(var.rest_api_policy) == "" ? 0 : 1)
+  # Only a null check, so a policy built from values known after apply (jsonencode) still plans.
+  count = var.rest_api_policy == null ? 0 : 1
 
   region      = var.region
   rest_api_id = aws_api_gateway_rest_api.this.id

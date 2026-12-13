@@ -1,16 +1,17 @@
-# Private example: a PRIVATE REST API that only accepts requests arriving through one interface VPC
-# endpoint for execute-api. The resource policy is what lets callers in; a PRIVATE API cannot be
-# deployed without one, and the module creates the policy before the deployment.
+# Private example: a PRIVATE REST API that only accepts requests arriving through one interface VPC endpoint
+# for execute-api. The resource policy is what lets callers in; a PRIVATE API cannot be deployed without one,
+# and the module creates the policy before the deployment.
 #
-# Note: the module manages the region's API Gateway account settings (aws_api_gateway_account).
-# Applying it sets the region's CloudWatch logging role to cloudwatch_role_arn (or the role created
-# below), replacing any role already set there.
+# Optionally, a private custom domain name (for example api.internal.example.com) that the same VPC endpoint
+# can reach, with its own policy and a VPC endpoint association.
 
 terraform {
+  required_version = ">= 1.7.0"
+
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = ">= 5.75.0, < 6.0.0"
+      version = ">= 6.53.0"
     }
   }
 }
@@ -26,37 +27,26 @@ variable "region" {
 }
 
 variable "name" {
-  description = "Name for the API and the resources created with it."
+  description = "Name for the API."
   type        = string
   default     = "private-example"
 }
 
 variable "vpc_endpoint_id" {
-  description = "ID of an interface VPC endpoint for execute-api (com.amazonaws.<region>.execute-api) in the VPC that calls the API."
+  description = "An interface VPC endpoint for execute-api (com.amazonaws.<region>.execute-api) in your VPC."
   type        = string
 }
 
-variable "cloudwatch_role_arn" {
-  description = "An existing role API Gateway can use to write CloudWatch logs. When null, one is created."
+variable "private_domain_name" {
+  description = "A private custom domain name for the API, reachable through vpc_endpoint_id. Leave null for none."
   type        = string
   default     = null
 }
 
-resource "aws_iam_role" "cloudwatch" {
-  count = var.cloudwatch_role_arn == null ? 1 : 0
-
-  name = "${var.name}-cloudwatch"
-  assume_role_policy = jsonencode({
-    Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Principal = { Service = "apigateway.amazonaws.com" }, Action = "sts:AssumeRole" }]
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "cloudwatch" {
-  count = var.cloudwatch_role_arn == null ? 1 : 0
-
-  role       = aws_iam_role.cloudwatch[0].name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonAPIGatewayPushToCloudWatchLogs"
+variable "certificate_arn" {
+  description = "ACM certificate in the same region that covers private_domain_name."
+  type        = string
+  default     = null
 }
 
 module "api_gateway" {
@@ -67,13 +57,11 @@ module "api_gateway" {
   put_rest_api_mode  = "merge"
   openapi_definition = file("${path.module}/openapi.yaml")
 
-  redeploy_on_every_apply = false
-  stage_names             = ["dev"]
-  cache_cluster_enabled   = false
-
-  log_group_name      = "/aws/apigateway/${var.name}"
-  access_log_format   = jsonencode({ requestId = "$context.requestId", vpce = "$context.identity.vpceId", status = "$context.status" })
-  cloudwatch_role_arn = var.cloudwatch_role_arn != null ? var.cloudwatch_role_arn : aws_iam_role.cloudwatch[0].arn
+  stages = {
+    dev = {
+      domain_mappings = var.private_domain_name == null ? [] : [{ domain_name = var.private_domain_name }]
+    }
+  }
 
   # Only requests that come through the VPC endpoint are allowed.
   rest_api_policy = jsonencode({
@@ -87,11 +75,31 @@ module "api_gateway" {
     }]
   })
 
-  # API Gateway checks the role's permissions when the account setting is applied.
-  depends_on = [aws_iam_role_policy_attachment.cloudwatch]
+  # Private custom domain (optional): its policy lets the VPC endpoint call it, and the association connects them.
+  domain_names = var.private_domain_name == null ? {} : {
+    (var.private_domain_name) = {
+      certificate_arn  = var.certificate_arn
+      vpc_endpoint_ids = [var.vpc_endpoint_id]
+      policy = jsonencode({
+        Version = "2012-10-17"
+        Statement = [{
+          Effect    = "Allow"
+          Principal = "*"
+          Action    = "execute-api:Invoke"
+          Resource  = "execute-api:/*"
+          Condition = { StringEquals = { "aws:SourceVpce" = var.vpc_endpoint_id } }
+        }]
+      })
+    }
+  }
 }
 
 output "invoke_url" {
-  description = "Call GET <invoke_url>/hello from inside the VPC (with private DNS enabled on the VPC endpoint)."
-  value       = module.api_gateway.api_gateway_rest_api_stage_invoke_url
+  description = "Call GET <invoke_url>/hello from inside the VPC (with private DNS on the VPC endpoint)."
+  value       = module.api_gateway.stages["dev"].invoke_url
+}
+
+output "private_domain" {
+  description = "The private custom domain's ARN and domain_name_id."
+  value       = var.private_domain_name == null ? null : module.api_gateway.domain_names[var.private_domain_name]
 }

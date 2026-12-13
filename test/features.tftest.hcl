@@ -214,6 +214,12 @@ run "routing_rules" {
     )
     error_message = "Header and base path conditions must reach the rules."
   }
+
+  # AWS stores strip_base_path as false when it is not set, so sending null drifts on every plan.
+  assert {
+    condition     = aws_apigatewayv2_routing_rule.this["beta"].action[0].invoke_api[0].strip_base_path == false
+    error_message = "strip_base_path left out must be sent as false."
+  }
 }
 
 run "routing_rule_needs_a_stage_of_this_api" {
@@ -445,5 +451,24 @@ run "region_reaches_every_resource" {
       aws_cloudwatch_log_group.this[0].region == "eu-west-1"
     )
     error_message = "region must be passed to every resource."
+  }
+}
+
+# A web ACL, VPC endpoint or log destination created in the same apply is unknown while planning. The module
+# must still plan (1.x and early 2.0 drafts failed with "Invalid for_each argument").
+run "inputs_created_in_the_same_apply" {
+  command = plan
+
+  module {
+    source = "./test/fixtures/same_apply"
+  }
+
+  providers = {
+    aws = aws
+  }
+
+  assert {
+    condition     = output.stage_names == ["dev"]
+    error_message = "The plan must succeed with inputs that are unknown until apply."
   }
 }

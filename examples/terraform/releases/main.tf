@@ -1,16 +1,13 @@
-# Releases example (1.6.0+): named deployments that are kept, so a stage can be promoted to the
-# release another stage tested, or rolled back to an earlier one, without redeploying.
-# See README.md for a walkthrough.
-#
-# Note: the module manages the region's API Gateway account settings (aws_api_gateway_account).
-# Applying it sets the region's CloudWatch logging role to cloudwatch_role_arn (or the role created
-# below), replacing any role already set there.
+# Releases example: named deployments that are kept, so a stage can be promoted to the release another stage
+# tested, or rolled back to an earlier one, without redeploying. See README.md for a walkthrough.
 
 terraform {
+  required_version = ">= 1.7.0"
+
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = ">= 5.75.0, < 6.0.0"
+      version = ">= 6.53.0"
     }
   }
 }
@@ -26,15 +23,9 @@ variable "region" {
 }
 
 variable "name" {
-  description = "Name for the API and the resources created with it."
+  description = "Name for the API."
   type        = string
   default     = "releases-example"
-}
-
-variable "cloudwatch_role_arn" {
-  description = "An existing role API Gateway can use to write CloudWatch logs. When null, one is created."
-  type        = string
-  default     = null
 }
 
 variable "message" {
@@ -55,23 +46,6 @@ variable "stage_releases" {
   default     = { dev = "v1", prod = "v1" }
 }
 
-resource "aws_iam_role" "cloudwatch" {
-  count = var.cloudwatch_role_arn == null ? 1 : 0
-
-  name = "${var.name}-cloudwatch"
-  assume_role_policy = jsonencode({
-    Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Principal = { Service = "apigateway.amazonaws.com" }, Action = "sts:AssumeRole" }]
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "cloudwatch" {
-  count = var.cloudwatch_role_arn == null ? 1 : 0
-
-  role       = aws_iam_role.cloudwatch[0].name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonAPIGatewayPushToCloudWatchLogs"
-}
-
 module "api_gateway" {
   source = "../../../"
 
@@ -79,25 +53,18 @@ module "api_gateway" {
   endpoint_type      = "REGIONAL"
   openapi_definition = templatefile("${path.module}/openapi.yaml", { message = var.message })
 
-  stage_names           = ["dev", "prod"]
-  cache_cluster_enabled = false
-
-  releases       = var.releases
-  stage_releases = var.stage_releases
-
-  log_group_name      = "/aws/apigateway/${var.name}"
-  access_log_format   = jsonencode({ requestId = "$context.requestId", status = "$context.status" })
-  cloudwatch_role_arn = var.cloudwatch_role_arn != null ? var.cloudwatch_role_arn : aws_iam_role.cloudwatch[0].arn
-
-  create_rest_api_policy = false
-
-  # API Gateway checks the role's permissions when the account setting is applied.
-  depends_on = [aws_iam_role_policy_attachment.cloudwatch]
+  releases = var.releases
+  stages = {
+    for name in ["dev", "prod"] : name => { release = var.stage_releases[name] }
+  }
 }
 
 output "invoke_urls" {
   description = "Call GET <url>/hello on each stage."
-  value = {
-    for stage in ["dev", "prod"] : stage => "https://${module.api_gateway.api_gateway_rest_api_id}.execute-api.${var.region}.amazonaws.com/${stage}"
-  }
+  value       = { for name, stage in module.api_gateway.stages : name => stage.invoke_url }
+}
+
+output "release_deployment_ids" {
+  description = "The deployment kept for each release."
+  value       = module.api_gateway.release_deployment_ids
 }

@@ -143,6 +143,11 @@ variable "rest_api_policy" {
   description = "(Optional) JSON resource policy for the API. `execute-api:/...` in a `Resource` is sent as the API's full ARN. A `PRIVATE` API needs one. The module creates one policy per API."
   type        = string
   default     = null
+
+  validation {
+    condition     = var.rest_api_policy == null || trimspace(coalesce(var.rest_api_policy, "-")) != ""
+    error_message = "Use null, not an empty string, for an API without a resource policy."
+  }
 }
 
 ##################################
@@ -175,7 +180,7 @@ variable "stages" {
     - `description`, `variables` (stage variables), `documentation_version`, `xray_tracing_enabled`, `tags`
     - `cache_cluster_enabled` (default `false`; a cache cluster is billed by the hour) and `cache_cluster_size` (default `"0.5"`)
     - `client_certificate_id`: an API Gateway client certificate ID, or an ACM certificate ARN for mutual TLS to the backend
-    - `waf_acl_arn`: a WAFv2 web ACL (REGIONAL scope) to associate with the stage
+    - `waf`: `{ web_acl_arn = ... }`, a WAFv2 web ACL (REGIONAL scope) to associate with the stage. An object, so the web ACL can be created in the same apply.
     - `release`: the release (see `releases`) the stage serves
     - `canary`: `percent_traffic`, `stage_variable_overrides`, `use_stage_cache`, and `release` to send the canary share to another release
     - `method_settings`: keyed by method path (`*/*` for every method, or `<resource path>/<METHOD>`, for example `orders/GET`). Settings left out are not sent, so AWS's defaults apply. Throttling left out is `-1` (no method-level limit).
@@ -192,8 +197,10 @@ variable "stages" {
     documentation_version = optional(string)
     xray_tracing_enabled  = optional(bool, false)
     tags                  = optional(map(string), {})
-    waf_acl_arn           = optional(string)
-    release               = optional(string)
+    waf = optional(object({
+      web_acl_arn = string
+    }))
+    release = optional(string)
     canary = optional(object({
       percent_traffic          = optional(number)
       stage_variable_overrides = optional(map(string), {})
@@ -396,7 +403,7 @@ variable "routing_rules" {
     domain_name     = string
     priority        = number
     stage           = string
-    strip_base_path = optional(bool)
+    strip_base_path = optional(bool, false)
     base_paths      = optional(list(string), [])
     headers = optional(list(object({
       header     = string
