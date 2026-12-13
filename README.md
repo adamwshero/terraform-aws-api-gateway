@@ -19,7 +19,29 @@ Amazon API Gateway is a fully managed service that makes it easy for developers 
 Build RESTful APIs optimized for serverless workloads and HTTP backends using HTTP APIs. HTTP APIs are the best choice for building APIs that only require API proxy functionality. If your APIs require API proxy functionality and API management features in a single solution, API Gateway also offers REST APIs.
 <br>
 
+> **Upgrading from 1.x?** 2.0.0 has breaking changes. Follow the [2.0.0 upgrade guide](UPGRADE-2.0.md): a before and after module call, a script that writes the state moves, what the plan should show, and troubleshooting.
+
 ## Module Capabilities
+
+### New in 2.0.0
+
+- **AI agents (Amazon Bedrock AgentCore)**: a stage's `mcp_target` offers its operations to AI agents as MCP tools through an AgentCore gateway, with IAM or API key authorization. The tools follow the API on every redeploy.
+- **Stages keyed by name, with their own settings**: stage variables, cache, X-Ray, canary, release, method settings, WAF and custom domain mappings per stage. Removing or reordering a stage no longer touches the others.
+- **Private custom domain names**, with a resource policy and VPC endpoint associations.
+- **Routing rules** for custom domains: route requests to a stage by header or base path.
+- **Multi-level base paths** such as `v1/orders`, and several stages on one domain at different base paths.
+- **Execution log delivery** to your own CloudWatch Logs, S3 or Firehose destination, with events up to 1 MB.
+- **Dual-stack (IPv6)** and **enhanced TLS security policies** for the API and its custom domains.
+- **Mutual TLS to the backend**: a stage's `client_certificate_id` takes an ACM certificate ARN.
+- **More REST API settings**: binary media types, response compression, API key source, turning off the default endpoint, VPC endpoint IDs, OpenAPI import parameters.
+- **Usage plans and API keys**: per-method throttles, product codes, key values, descriptions and customer IDs.
+- **`region`**: manage the resources in another region without a second provider configuration (AWS provider 6.x).
+- **Safer defaults**: no cache cluster unless asked (it is billed by the hour), method settings keep AWS's defaults, redeploys only when the API changes, one resource policy per API, and the region's account settings left alone unless `manage_account_settings = true`.
+- **AWS provider 6.x** (6.53.0 or later) and Terraform 1.7 or later.
+
+See [CHANGELOG.md](CHANGELOG.md) for the full list.
+
+### Everything the module does
 
 - Uses OpenAPI 3.x Specification
 - Stages keyed by name, each with its own settings: stage variables, cache, X-Ray, canary, method settings, WAF, client certificate, custom domain mappings
